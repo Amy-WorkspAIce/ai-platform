@@ -910,7 +910,7 @@ function WorkspacePicker({
     setBusy(true);
     setError("");
     try {
-      const derived = name.trim() || gitUrl.trim().split("/").pop()?.replace(/\.git$/, "") || "";
+      const derived = name.trim() || workspaceNameFrom(gitUrl);
       await api.createWorkspace(derived, gitUrl.trim() || undefined);
       await onCreated(derived);
       setCreating(false);
@@ -945,11 +945,11 @@ function WorkspacePicker({
           <strong>New workspace</strong>
           <input
             autoFocus
-            placeholder="Git URL to clone (optional), e.g. https://github.com/you/repo"
+            placeholder="Git repo, or a GitHub org/user to clone all its repos (optional)"
             value={gitUrl}
             onChange={(e) => setGitUrl(e.target.value)}
           />
-          <input placeholder="Name (defaults to the repo name)" value={name} onChange={(e) => setName(e.target.value)} />
+          <input placeholder="Name (defaults to the repo or org name)" value={name} onChange={(e) => setName(e.target.value)} />
           {error && <p className="error small">{error}</p>}
           <div className="row-actions start">
             <button className="primary" disabled={busy || (!name.trim() && !gitUrl.trim())} onClick={create}>
@@ -1144,4 +1144,15 @@ function ReplyDetails({ stats }: { stats: ReplyStats }) {
       )}
     </span>
   );
+}
+
+/** Default workspace name: the repo name, or the owner for a GitHub org/user link. */
+function workspaceNameFrom(url: string): string {
+  const parts = url
+    .trim()
+    .replace(/\/repositories\/?$/, "")
+    .replace(/\/+$/, "")
+    .split(/[/:]/)
+    .filter(Boolean);
+  return (parts.pop() ?? "").replace(/\.git$/, "");
 }

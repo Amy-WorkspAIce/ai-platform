@@ -529,3 +529,47 @@ def test_servers_without_stream_options_get_estimates(tmp_path):
     # Remembered: the next call doesn't try again.
     asyncio.run(go())
     assert "stream_options" not in seen[-1]
+
+
+def test_github_owner_links_are_recognised():
+    from app.api.agent import github_owner
+
+    assert github_owner("https://github.com/orgs/Amy-WorkspAIce/repositories") == "Amy-WorkspAIce"
+    assert github_owner("https://github.com/Amy-WorkspAIce") == "Amy-WorkspAIce"
+    assert github_owner("https://github.com/someone/") == "someone"
+    assert github_owner("https://github.com/Amy-WorkspAIce/hub") is None
+    assert github_owner("https://github.com/Amy-WorkspAIce/hub.git") is None
+    assert github_owner("https://gitlab.com/someone") is None
+
+
+def test_org_link_clones_every_repo(client, tmp_path, monkeypatch):
+    import subprocess
+
+    from app.api import agent as agent_api
+
+    sources = {}
+    for name in ("hub", "docs"):
+        src = tmp_path / "src" / name
+        src.mkdir(parents=True)
+        (src / "README.md").write_text(name)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(src)]
+        subprocess.run([*git[:-2], "init", "-q", str(src)], check=True)  # noqa: S603
+        subprocess.run([*git, "add", "."], check=True)  # noqa: S603
+        subprocess.run([*git, "commit", "-qm", "init"], check=True)  # noqa: S603
+        sources[name] = src.as_uri()
+
+    async def fake_repos(owner, token):
+        assert owner == "Amy-WorkspAIce"
+        return [{"name": n, "clone_url": u} for n, u in sorted(sources.items())]
+
+    monkeypatch.setattr(agent_api, "_owner_repos", fake_repos)
+    r = client.post(
+        "/api/workspaces",
+        headers=AUTH,
+        json={"name": "amy", "git_url": "https://github.com/orgs/Amy-WorkspAIce/repositories"},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["repos"] == ["docs", "hub"]
+    root = client.app.state.settings.data_dir / "workspaces" / "amy"
+    assert (root / "hub" / "README.md").read_text() == "hub"
+    assert (root / "docs" / ".git").exists()

@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -477,12 +478,71 @@ async def create_workspace(request: Request, body: WorkspaceCreate) -> dict:
         workspaces_root(request), settings.github_token, settings.data_dir / "agent-home"
     ).env()
     started = time.time()
+    owner = github_owner(body.git_url)
+    if owner is None:
+        await _clone(body.git_url, path, env)
+        return {"name": body.name, "seconds": round(time.time() - started, 1)}
+    repos = await _owner_repos(owner, settings.github_token)
+    if not repos:
+        raise HTTPException(400, f"No repositories found for '{owner}' on GitHub")
+    path.mkdir()
+    try:
+        for repo in repos:
+            await _clone(repo["clone_url"], path / repo["name"], env)
+    except HTTPException:
+        shutil.rmtree(path, ignore_errors=True)
+        raise
+    return {
+        "name": body.name,
+        "seconds": round(time.time() - started, 1),
+        "repos": [r["name"] for r in repos],
+    }
+
+
+GITHUB_OWNER = re.compile(
+    r"^https://github\.com/(?:orgs/)?([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)"
+    r"(?:/repositories)?/?$"
+)
+MAX_OWNER_REPOS = 50
+
+
+def github_owner(url: str) -> str | None:
+    """The org or user name when ``url`` is a GitHub owner page rather than a repo."""
+    m = GITHUB_OWNER.match(url.strip())
+    return m.group(1) if m else None
+
+
+async def _owner_repos(owner: str, token: str | None) -> list[dict]:
+    """The owner's repos (private ones too when the token can see them), forks and
+    archived repos left out, capped at MAX_OWNER_REPOS."""
+    headers = {"Accept": "application/vnd.github+json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    async with httpx.AsyncClient(timeout=20, headers=headers) as client:
+        for kind in ("orgs", "users"):
+            try:
+                r = await client.get(
+                    f"https://api.github.com/{kind}/{owner}/repos",
+                    params={"per_page": 100, "type": "all"},
+                )
+            except httpx.HTTPError as e:
+                raise HTTPException(502, f"Couldn't reach GitHub: {e}") from None
+            if r.status_code == 404:
+                continue
+            if r.status_code != 200:
+                raise HTTPException(502, f"GitHub answered {r.status_code} listing '{owner}'")
+            repos = [x for x in r.json() if not x.get("fork") and not x.get("archived")]
+            return sorted(repos, key=lambda x: x["name"].lower())[:MAX_OWNER_REPOS]
+    raise HTTPException(404, f"'{owner}' isn't a GitHub organization or user")
+
+
+async def _clone(url: str, dest: Path, env: dict) -> None:
     proc = await asyncio.create_subprocess_exec(
         "git",
         "clone",
         "--",
-        body.git_url,
-        str(path),
+        url,
+        str(dest),
         env=env,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
@@ -491,13 +551,12 @@ async def create_workspace(request: Request, body: WorkspaceCreate) -> dict:
         out, _ = await asyncio.wait_for(proc.communicate(), 900)
     except TimeoutError:
         proc.kill()
-        shutil.rmtree(path, ignore_errors=True)
+        shutil.rmtree(dest, ignore_errors=True)
         raise HTTPException(504, "git clone timed out") from None
     if proc.returncode != 0:
-        shutil.rmtree(path, ignore_errors=True)
+        shutil.rmtree(dest, ignore_errors=True)
         lines = out.decode(errors="replace").strip().splitlines()
         raise HTTPException(400, f"git clone failed: {lines[-1] if lines else 'unknown error'}")
-    return {"name": body.name, "seconds": round(time.time() - started, 1)}
 
 
 @router.delete("/workspaces/{name}", status_code=204)

@@ -69,7 +69,9 @@ the model reach.
 ## Agent mode
 
 Switch the toolbar to **Agent** and, if you like, pick or create a **workspace**. Workspaces
-are folders in `/data/workspaces/<name>`. Create an empty one, or clone a git repository.
+are folders in `/data/workspaces/<name>`. Create an empty one, clone a git repository, or paste a
+GitHub org or user link (e.g. `https://github.com/orgs/Amy-WorkspAIce/repositories`) to clone all of
+its repos (forks and archived ones skipped, up to 50) into one workspace, a folder per repo.
 Without one picked, Amy works in the default `scratch` workspace (made on first use, kept
 between chats).
 
