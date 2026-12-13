@@ -18,6 +18,7 @@ Events are pushed to an asyncio queue and streamed to the browser as server-sent
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -98,6 +99,19 @@ class ToolsUnsupported(ModelError):
     """The model rejected a request because it can't call tools."""
 
 
+SAY_IT = (
+    "[Note from the chat app, not the user: your last turn was only thinking, and the user "
+    "can't see your thinking. Write your reply to the user now, in plain text, including "
+    "any question you need them to answer.]"
+)
+
+
+def visible(content: str) -> str:
+    """What the user sees of a reply: the content without <think> blocks."""
+    text = re.sub(r"<think>.*?(</think>|$)", "", content or "", flags=re.S)
+    return text.strip()
+
+
 async def run_agent(
     run: AgentRun,
     *,
@@ -112,6 +126,7 @@ async def run_agent(
 ) -> None:
     """Run until the model answers without calling tools (or max_steps is reached)."""
     failures: dict[tuple[str, str], int] = {}  # identical failing calls, to break loops
+    nudged = False
     for _step in range(max_steps):
         if context_budget:
             # Tool results pile up between steps; trim old ones if we're near the limit.
@@ -152,6 +167,22 @@ async def run_agent(
             {"role": "assistant", "content": content, "reasoning": reasoning or None, "meta": meta}
         )
         if not calls:
+            if visible(content) or (not reasoning and not content):
+                return
+            # Only thinking, no reply: small models sometimes put their whole answer (and
+            # the question they meant to ask) in the thought process, which the user doesn't
+            # see. Ask once for the reply itself; the nudge isn't saved to the chat.
+            if not nudged:
+                nudged = True
+                messages.append({"role": "user", "content": SAY_IT})
+                continue
+            await run.emit(
+                {
+                    "type": "notice",
+                    "message": "Amy only thought about this and didn't write a reply. Open "
+                    "Thought process to read it, or Resend.",
+                }
+            )
             return
         for call in calls:
             result = await _run_tool(run, toolset, call)

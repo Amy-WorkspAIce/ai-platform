@@ -158,6 +158,15 @@ function itemsFrom(messages: StoredMessage[]): Item[] {
   return items;
 }
 
+/** Whether nothing the model did (a reply or tool use) follows item i in its turn. */
+function endsTurn(items: Item[], i: number): boolean {
+  for (const next of items.slice(i + 1)) {
+    if (next.kind === "user") return true;
+    if (next.kind === "assistant" || next.kind === "tool") return false;
+  }
+  return true;
+}
+
 /** Each user message with the thinking and tool use behind its answer (the Details panel). */
 function turnsFrom(items: Item[]): Turn[] {
   const turns: Turn[] = [];
@@ -738,6 +747,7 @@ export function ChatView({
                   stats={item.stats}
                   ttsModel={ttsModel}
                   streaming={busy && i === lastIndex}
+                  endsTurn={!(busy && turnOf[i] === turnIndex) && endsTurn(items, i)}
                   onShowThinking={() => showDetails("thinking", turnOf[i])}
                 />
               ) : (
@@ -818,6 +828,7 @@ function AssistantMessage({
   stats,
   ttsModel,
   streaming,
+  endsTurn,
   onShowThinking,
 }: {
   api: Api;
@@ -825,6 +836,8 @@ function AssistantMessage({
   reasoning: string;
   ttsModel?: string;
   streaming: boolean;
+  /** Nothing (no tool use, no reply) came after it in its turn, and the turn is over. */
+  endsTurn: boolean;
   stats?: ReplyStats;
   onShowThinking: () => void;
 }) {
@@ -838,7 +851,16 @@ function AssistantMessage({
     </button>
   );
   // A step that only thought (before using a tool) is just the link, not an empty reply.
-  if (thinking && !answer) return <div className="msg-thinking">{link}</div>;
+  if (thinking && !answer) {
+    return (
+      <div className="msg-thinking">
+        {link}
+        {endsTurn && (
+          <span className="muted small"> · No reply was written, only thoughts (they may hold a question for you). Resend to try again.</span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="msg assistant">

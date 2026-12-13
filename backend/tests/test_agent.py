@@ -573,3 +573,47 @@ def test_org_link_clones_every_repo(client, tmp_path, monkeypatch):
     root = client.app.state.settings.data_dir / "workspaces" / "amy"
     assert (root / "hub" / "README.md").read_text() == "hub"
     assert (root / "docs" / ".git").exists()
+
+
+def _run_scripted(turns):
+    seen: list[dict] = []
+
+    async def go():
+        run, saved = AgentRun(), []
+        client = httpx.AsyncClient(transport=httpx.MockTransport(scripted_model(turns, seen)))
+        await run_agent(run, provider=Provider("fake", "http://fake/v1"), model="m", client=client,
+                        messages=[{"role": "user", "content": "Pick a task"}], toolset=Toolset(),
+                        persist=saved.append)  # fmt: skip
+        events = []
+        while not run.queue.empty():
+            events.append(run.queue.get_nowait())
+        return events, saved
+
+    events, saved = asyncio.run(go())
+    return seen, events, saved
+
+
+def test_a_thinking_only_turn_is_asked_for_its_reply():
+    seen, events, saved = _run_scripted([
+        [{"reasoning": "I should ask: should I work on AMY-66?"}],
+        [{"content": "Should I work on AMY-66? (yes / no / skip)"}],
+    ])  # fmt: skip
+    assert len(seen) == 2
+    assert "only thinking" in seen[1]["messages"][-1]["content"]  # the nudge
+    assert saved[-1]["content"].startswith("Should I work on AMY-66?")
+    assert all("only thinking" not in (m.get("content") or "") for m in saved)  # nudge not saved
+    assert not any(e["type"] == "notice" for e in events)
+
+
+def test_inline_think_tags_count_as_thinking_and_the_nudge_happens_once():
+    seen, events, saved = _run_scripted([
+        [{"content": "<think>hmm</think>"}],
+        [{"content": "<think>still only thinking"}],
+    ])  # fmt: skip
+    assert len(seen) == 2
+    assert any(e["type"] == "notice" and "didn't write a reply" in e["message"] for e in events)
+
+
+def test_a_normal_reply_is_not_nudged():
+    seen, _, _ = _run_scripted([[{"reasoning": "easy"}, {"content": "Hi!"}]])
+    assert len(seen) == 1
