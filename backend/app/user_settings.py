@@ -85,6 +85,17 @@ class UserSettings:
         self._save_prefs(prefs)
 
     @property
+    def context_length(self) -> int | None:
+        """The context window chosen in Settings (None: the server's default)."""
+        value = self._prefs().get("context_length")
+        return int(value) if value else None
+
+    def set_context_length(self, tokens: int | None) -> None:
+        prefs = self._prefs()
+        prefs["context_length"] = tokens or None
+        self._save_prefs(prefs)
+
+    @property
     def web_access(self) -> bool:
         return bool(self._prefs().get("web_access", True))
 

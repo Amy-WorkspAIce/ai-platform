@@ -226,6 +226,13 @@ async def _stream_turn(
                 return await _stream_turn(run, provider, model, client, messages, toolset)
             if "can't use tools" in message:
                 raise ToolsUnsupported(message)
+            if "context length" in message.lower() or "context window" in message.lower():
+                message = (
+                    "This chat doesn't fit in the model's context window (its instructions, "
+                    "tools and messages together are too long). Choose a longer Context length "
+                    "in Settings, start a new chat, or turn off connected apps you don't need. "
+                    f"(The model server said: {message})"
+                )
             raise ModelError(message)
         async for line in resp.aiter_lines():
             if not line.startswith("data:"):

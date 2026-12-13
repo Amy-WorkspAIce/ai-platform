@@ -33,11 +33,24 @@ if [ "${AMY_BUNDLED_OLLAMA:-false}" = "true" ] && command -v ollama >/dev/null; 
   mkdir -p "${OLLAMA_MODELS:-$DATA/ollama/models}"
   [ "$(id -u)" = "0" ] && chown -R "$PUID:$PGID" "$DATA/ollama"
   echo "[amy] starting bundled Ollama (models in ${OLLAMA_MODELS:-$DATA/ollama/models})"
-  run_as ollama serve &
-  pids+=($!)
+  # Restart loop: Settings -> Context length saves $DATA/ollama/context_length and stops
+  # Ollama, which comes back here with the new length (its API can't change it per request).
+  default_ctx="${OLLAMA_CONTEXT_LENGTH:-16384}"
+  (
+    while true; do
+      ctx="$(cat "$DATA/ollama/context_length" 2>/dev/null || true)"
+      [[ "$ctx" =~ ^[0-9]+$ ]] || ctx="$default_ctx"
+      echo "[amy] Ollama context length: $ctx"
+      OLLAMA_CONTEXT_LENGTH="$ctx" run_as ollama serve || true
+      echo "[amy] Ollama stopped; restarting in 1s"
+      sleep 1
+    done
+  ) &
+  ollama_loop=$!
 fi
 
 searxng_loop=""
+ollama_loop="${ollama_loop:-}"
 if [ "${AMY_BUNDLED_SEARXNG:-false}" = "true" ] && [ -x /opt/searxng/bin/granian ]; then
   # Per-install secret (SearXNG refuses to start with its default key).
   secret_file="$DATA/secrets/searxng_secret"
@@ -79,6 +92,10 @@ pids+=($!)
 
 stop_all() {
   kill "${pids[@]}" 2>/dev/null || true
+  if [ -n "$ollama_loop" ]; then
+    kill "$ollama_loop" 2>/dev/null || true
+    pkill -f "^ollama serve" 2>/dev/null || true
+  fi
   if [ -n "$searxng_loop" ]; then
     kill "$searxng_loop" 2>/dev/null || true
     pkill -f "searx.webapp:app" 2>/dev/null || true

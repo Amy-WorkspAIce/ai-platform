@@ -58,6 +58,18 @@ class OllamaAdmin:
         except (httpx.HTTPError, ValueError) as exc:
             log.info("Could not unload Ollama models: %s", exc)
 
+    async def context_limit(self, model: str) -> int | None:
+        """The longest context the model was trained for (from /api/show), if it says."""
+        try:
+            resp = await self.client.post(
+                f"{self.server_url}/api/show", json={"model": model}, timeout=10
+            )
+            info = resp.json().get("model_info") or {}
+        except (httpx.HTTPError, ValueError):
+            return None
+        limits = [v for k, v in info.items() if k.endswith(".context_length") and v]
+        return int(limits[0]) if limits else None
+
     async def _loaded(self) -> list[dict]:
         resp = await self.client.get(f"{self.server_url}/api/ps", timeout=5)
         return resp.json().get("models") or []
@@ -222,3 +234,28 @@ def apply_progress(state: PullState, event: dict) -> None:
     if state.status == "success":
         state.downloaded = True
         state.completed = state.total
+
+
+CONTEXT_FILE = "ollama/context_length"
+
+
+async def restart_bundled(data_dir: Path, context_length: int | None) -> bool:
+    """Save the context length for the bundled Ollama and restart it to apply it (the
+    entrypoint restarts it, reading the file). Ollama's OpenAI-style API can't set it per
+    request. Returns False if Ollama couldn't be stopped."""
+    path = data_dir / CONTEXT_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if context_length:
+        path.write_text(str(int(context_length)), encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "pkill", "-f", "^ollama serve",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )  # fmt: skip
+        await asyncio.wait_for(proc.wait(), 10)
+    except (OSError, TimeoutError) as exc:
+        log.warning("Couldn't restart the bundled Ollama: %s", exc)
+        return False
+    return proc.returncode == 0

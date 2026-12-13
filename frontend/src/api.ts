@@ -288,6 +288,11 @@ export class Api {
       method: "PUT",
       body: JSON.stringify({ voice }),
     });
+  saveContextLength = (tokens: number | null) =>
+    this.request<ContextInfo & { restarted: boolean }>("/api/settings/context", {
+      method: "PUT",
+      body: JSON.stringify({ tokens }),
+    });
   saveWebAccess = (enabled: boolean) =>
     this.request<{ web_access: boolean }>("/api/settings/web", {
       method: "PUT",
@@ -408,6 +413,18 @@ export type AppSettings = {
   /** Default text-to-speech voice; null = the model's own default. */
   voice: string | null;
   models: Record<"chat" | "coding" | "image" | "video" | "speech" | "transcription", ModelChoice>;
+  context: ContextInfo;
+};
+
+/** The context window chats use (tokens): chosen in Settings, else the server's default. */
+export type ContextInfo = {
+  tokens: number;
+  chosen: number | null;
+  default: number;
+  choices: number[];
+  bundled_ollama: boolean;
+  /** The longest context each installed model was trained for. */
+  model_limits: Record<string, number>;
 };
 
 export type GalleryAudio = {

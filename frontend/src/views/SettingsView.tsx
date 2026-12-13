@@ -47,6 +47,8 @@ export function SettingsView({ api, onChanged, onSignOut, onOpenVoices }: Props)
         onChange={(models) => setSettings({ ...settings, models })}
       />
 
+      <ContextLength api={api} info={settings.context} onChange={(context) => setSettings({ ...settings, context })} />
+
       <Devices onOpenVoices={onOpenVoices} />
 
       <ConnectedApps api={api} />
@@ -311,6 +313,70 @@ function DefaultModels({
           );
         })}
       </div>
+      {error && <p className="error small">{error}</p>}
+    </section>
+  );
+}
+
+const k = (n: number) => (n >= 1024 ? `${Math.round(n / 1024)}k` : String(n));
+
+function ContextLength({ api, info, onChange }: { api: Api; info: AppSettings["context"]; onChange: (c: AppSettings["context"]) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const limits = Object.entries(info.model_limits);
+  const smallest = limits.length ? Math.min(...limits.map(([, v]) => v)) : null;
+
+  async function choose(value: string) {
+    setBusy(true);
+    setError("");
+    setNote("");
+    try {
+      const r = await api.saveContextLength(value ? Number(value) : null);
+      onChange(r);
+      setNote(
+        info.bundled_ollama
+          ? r.restarted
+            ? "Saved. The model server restarted to apply it; the next message reloads the model (a few seconds)."
+            : "Saved, but the model server couldn't be restarted: restart the AI Platform to apply it."
+          : "Saved. Amy now plans for this size; set OLLAMA_CONTEXT_LENGTH to match on your model server.",
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card setting">
+      <h2>Context length</h2>
+      <p className="muted small">
+        How much a model reads at once (tokens): Amy's instructions, the tools of the apps it's using, and the conversation.
+        Longer lets chats and connected apps fit, but uses more GPU memory and is slower to start. Long chats are condensed
+        to fit either way.
+      </p>
+      <label className="model-default">
+        <span>
+          <strong>Context window</strong>
+          <span className="muted small"> · now {k(info.tokens)} tokens</span>
+        </span>
+        <select value={info.chosen ?? ""} disabled={busy} onChange={(e) => void choose(e.target.value)}>
+          <option value="">Default ({k(info.default)})</option>
+          {info.choices.map((c) => (
+            <option key={c} value={c}>
+              {k(c)}
+              {smallest && c > smallest ? " (more than some models support)" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      {limits.length > 0 && (
+        <p className="muted small">
+          Models support up to: {limits.map(([m, v]) => `${m} ${k(v)}`).join(" · ")}. A model given more than it supports uses its own maximum.
+        </p>
+      )}
+      {note && <p className="ok small">{note}</p>}
       {error && <p className="error small">{error}</p>}
     </section>
   );

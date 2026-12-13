@@ -3,8 +3,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app import __version__, routing
+from app import __version__, context, routing
 from app.delegation import CAPABILITIES, installed_for
+from app.ollama_admin import restart_bundled
 from app.security import require_api_key
 from app.tools.web import provider_chain
 from app.user_settings import UserSettings, verify_hf_token
@@ -23,6 +24,14 @@ class ModelDefaultBody(BaseModel):
 
 class WebBody(BaseModel):
     enabled: bool
+
+
+# Context lengths offered on the Settings page (tokens).
+CONTEXT_CHOICES = (8192, 16384, 32768, 65536, 131072, 262144)
+
+
+class ContextBody(BaseModel):
+    tokens: int | None = None  # None: the server's default
 
 
 class VoiceBody(BaseModel):
@@ -48,7 +57,44 @@ async def get_settings(request: Request) -> dict:
         "web_access": store(request).web_access,
         "voice": store(request).voice,
         "models": await model_choices(request),
+        "context": await context_info(request),
     }
+
+
+async def context_info(request: Request) -> dict:
+    """The context window chats use, who sets it, and what the installed models allow."""
+    s, us = request.app.state.settings, store(request)
+    limits: dict[str, int] = {}
+    admin = request.app.state.ollama_admin
+    if admin is not None:
+        try:
+            installed = [m["name"] for m in await admin.installed()][:12]
+        except Exception:  # noqa: BLE001 - the server may be starting
+            installed = []
+        for name in installed:
+            limit = await admin.context_limit(name)
+            if limit:
+                limits[name] = limit
+    return {
+        "tokens": context.context_size(s, us),
+        "chosen": us.context_length,
+        "default": context.context_size(s),
+        "choices": list(CONTEXT_CHOICES),
+        "bundled_ollama": s.bundled_ollama,
+        "model_limits": limits,
+    }
+
+
+@router.put("/context")
+async def set_context(request: Request, body: ContextBody) -> dict:
+    """Choose the context window. With the bundled Ollama it restarts to apply it (loaded
+    models reload on the next message); another server needs OLLAMA_CONTEXT_LENGTH there."""
+    if body.tokens is not None and body.tokens not in CONTEXT_CHOICES:
+        raise HTTPException(400, f"Pick one of {', '.join(map(str, CONTEXT_CHOICES))}")
+    s = request.app.state.settings
+    store(request).set_context_length(body.tokens)
+    restarted = await restart_bundled(s.data_dir, body.tokens) if s.bundled_ollama else False
+    return await context_info(request) | {"restarted": restarted}
 
 
 async def model_choices(request: Request) -> dict:

@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # Set in the full image, which runs SearXNG inside the container. A blank searxng_url
     # (e.g. an empty Unraid template field) then means "use the bundled one".
     bundled_searxng: bool = False
+    # The image's own Ollama (the "full" variant): the Settings page can restart it, e.g. to
+    # apply a new context length.
+    bundled_ollama: bool = False
     brave_api_key: str | None = None
     # Allow fetch_url to reach private/LAN addresses (off: protects your network from
     # pages that try to steer the model into probing it).

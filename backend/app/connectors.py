@@ -7,6 +7,7 @@ can't clash, and calling one forwards the call to the app.
 """
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -25,6 +26,10 @@ CACHE_SECONDS = 60
 # A connector that doesn't answer this fast is left out of the chat (it's retried next time).
 LIST_TIMEOUT = 8
 CALL_TIMEOUT = 120
+# When all apps' tools together take more than this share of the context window, only the
+# apps a chat needs are loaded (see choose_open).
+APP_TOOL_SHARE = 0.25
+CHARS_PER_TOKEN = 3.0  # tool schemas are JSON: denser in tokens than prose
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,29}$")
 _UNSAFE = re.compile(r"[^a-zA-Z0-9_-]")
 
@@ -76,18 +81,20 @@ class Connectors:
     def forget(self, cid: str) -> None:
         self.status.pop(cid, None)
 
-    async def for_chat(self) -> tuple[list[Tool], list[tuple[str, str]]]:
-        """Tools from every enabled connector, and (name, instructions) per connected app."""
+    async def for_chat(self) -> list["ChatApp"]:
+        """Every enabled connector that answered, with its tools (all closed; see choose_open)."""
         enabled = [c for c in self.db.list_connectors() if c["enabled"]]
         statuses = await asyncio.gather(*(self.refresh(c) for c in enabled))
-        tools: list[Tool] = []
-        apps: list[tuple[str, str]] = []
-        for connector, status in zip(enabled, statuses, strict=True):
-            if status.error:
-                continue
-            apps.append((connector["name"], status.instructions))
-            tools += [self.wrap(connector, t) for t in status.tools]
-        return tools, apps
+        return [
+            ChatApp(
+                connector["id"],
+                connector["name"],
+                status.instructions,
+                [self.wrap(connector, t) for t in status.tools],
+            )
+            for connector, status in zip(enabled, statuses, strict=True)
+            if not status.error
+        ]
 
     def wrap(self, connector: dict, spec: dict) -> Tool:
         """An app's MCP tool as a chat tool."""
@@ -127,7 +134,95 @@ def _summary_arg(schema: dict) -> str | None:
     return (required or strings or [None])[0]
 
 
-def prompt(apps: list[tuple[str, str]]) -> str | None:
+@dataclass
+class ChatApp:
+    """A connected app in one chat: its tools, and whether they're loaded (open)."""
+
+    id: str
+    name: str
+    instructions: str
+    tools: list[Tool]
+    open: bool = False
+
+    @property
+    def prefix(self) -> str:
+        return _UNSAFE.sub("_", f"{self.id}_")
+
+    def tokens(self) -> int:
+        return int(len(json.dumps([t.schema() for t in self.tools])) / CHARS_PER_TOKEN) + 1
+
+    def mentioned_in(self, text: str) -> bool:
+        """Whether a message names the app ("Tasks", "my tasks", "the docs")."""
+        stems = {self.id.lower(), self.name.lower()}
+        stems |= {w[:-1] for w in stems if w.endswith("s") and len(w) > 3}
+        text = text.lower()
+        return any(re.search(rf"\b{re.escape(w)}s?\b", text) for w in stems if w)
+
+
+def choose_open(apps: list[ChatApp], message: str, history: list[dict], window: int) -> bool:
+    """Decide which apps' tools to send. If all of them fit comfortably (APP_TOOL_SHARE of the
+    window), all are open. Otherwise only apps the message names or the recent conversation
+    used are; the model opens others with ``open_app``. Returns True if any app is closed.
+
+    Each app's tools can take thousands of tokens (Tasks: ~6k), so with several apps
+    connected they'd fill a small model's whole context before the conversation starts."""
+    if sum(a.tokens() for a in apps) <= window * APP_TOOL_SHARE:
+        for a in apps:
+            a.open = True
+        return False
+    used = _recently_used(history)
+    for a in apps:
+        a.open = (
+            a.mentioned_in(message) or a.id in used or any(n.startswith(a.prefix) for n in used)
+        )
+    return not all(a.open for a in apps)
+
+
+def _recently_used(history: list[dict], last: int = 12) -> set[str]:
+    """Tool names (and apps passed to open_app) in the recent conversation."""
+    names: set[str] = set()
+    for m in history[-last:]:
+        for call in m.get("tool_calls") or []:
+            fn = call.get("function") or {}
+            names.add(fn.get("name") or "")
+            if fn.get("name") == "open_app":
+                try:
+                    names.add(str(json.loads(fn.get("arguments") or "{}").get("app", "")).lower())
+                except (ValueError, AttributeError):
+                    pass
+    return names
+
+
+def open_app_tool(apps: list[ChatApp], toolset) -> Tool:
+    """A tool that loads a closed app's tools into the running chat."""
+    by_key = {a.id.lower(): a for a in apps} | {a.name.lower(): a for a in apps}
+
+    async def run(args: dict) -> str:
+        app = by_key.get(str(args.get("app") or "").strip().lower())
+        if app is None:
+            raise ToolError(f"No connected app called that. Apps: {', '.join(a.id for a in apps)}")
+        if not app.open:
+            for tool in app.tools:
+                toolset.add(tool)
+            app.open = True
+        names = ", ".join(t.name for t in app.tools)
+        return f"{app.name} is open. You can now use its tools: {names}."
+
+    ids = [a.id for a in apps]
+    return Tool(
+        "open_app",
+        "Load a connected app's tools so you can use it (its tools aren't loaded until you "
+        "do). Open the app first whenever the user asks about something in it.",
+        {
+            "type": "object",
+            "properties": {"app": {"type": "string", "enum": ids, "description": "App id"}},
+            "required": ["app"],
+        },
+        run,
+    )
+
+
+def prompt(apps: list[ChatApp]) -> str | None:
     """The system prompt's note on connected apps."""
     if not apps:
         return None
@@ -136,6 +231,15 @@ def prompt(apps: list[tuple[str, str]]) -> str | None:
         "tools (named after the app). Use them whenever the user refers to their documents, "
         "sheets, slides or other content in them, instead of guessing or asking them to paste it."
     ]
-    for name, instructions in apps:
-        lines.append(f"- {name}" + (f": {instructions.strip()}" if instructions.strip() else ""))
+    if not all(a.open for a in apps):
+        lines.append(
+            "Apps marked (closed) have their tools unloaded to save room: call "
+            "open_app(app=<id>) first, then use its tools."
+        )
+    for a in apps:
+        state = "" if a.open else f" (closed: open_app(app='{a.id}'))"
+        about = a.instructions.strip()
+        if not a.open:
+            about = about.split("\n")[0][:200]  # a closed app's note stays short
+        lines.append(f"- {a.name}{state}" + (f": {about}" if about else ""))
     return "\n".join(lines)

@@ -211,10 +211,9 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     for tool in media_tools:
         toolset.add(track_media(request.app, tool, tracker))
 
-    # Connected apps (Docs, Sheets...): their tools, and a note on what each is for.
-    app_tools, apps = await state.connectors.for_chat()
-    for tool in app_tools:
-        toolset.add(tool)
+    # Connected apps (Docs, Sheets...): their tools, and a note on what each is for. Chosen
+    # once the history is known (below): with many apps, only the ones this chat needs.
+    apps = await state.connectors.for_chat()
 
     settings = {"mode": req.mode, "web": web, "workspace": req.workspace, "purpose": purpose}
     summary: str | None = None
@@ -235,6 +234,14 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     conv_id = conv["id"]
     tracker.conversation_id = conv_id
     db.add_message(conv_id, "user", req.message)
+
+    window = context.context_size(state.settings, state.user_settings)
+    if connectors.choose_open(apps, req.message, history, window):
+        toolset.add(connectors.open_app_tool(apps, toolset))
+    for app in apps:
+        if app.open:
+            for tool in app.tools:
+                toolset.add(tool)
 
     us = state.user_settings
     rules = rulesets.effective(db, conv.get("folder_id"), ws and req.workspace, req.mode)
@@ -274,7 +281,6 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
 
     # Context budget for the conversation itself: window minus system prompt, tool
     # definitions, the new message and room for the reply.
-    window = context.context_size(state.settings)
     fixed = context.estimate_tokens(system) + context.estimate_tokens(toolset.schemas())
     budget = window - context.RESERVE_FOR_REPLY - fixed - context.estimate_tokens(req.message)
     context.trim_tool_results(history)

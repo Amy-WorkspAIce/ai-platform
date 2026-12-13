@@ -30,3 +30,13 @@ over Streamable HTTP, for example at `https://<app>/mcp`.
 
 Apps that want AI features don't need a connector. They call this platform's
 `/v1/chat/completions` with an API key like any OpenAI client.
+
+## Many apps, small context: tools on demand
+
+Each app's tools cost context (Tasks' 32 tools are ~6-7k tokens). When all connected apps'
+tools together would take more than a quarter of the context window, a chat loads only the
+apps it needs: those the message names ("my tasks", "the doc") and those the recent
+conversation used. The others are listed in the system prompt as *closed*, and the model
+loads one with the `open_app(app=<id>)` tool, which adds that app's tools to the running
+chat. With few apps (or a long context) every app's tools are sent as before. See
+`choose_open` in `backend/app/connectors.py`.

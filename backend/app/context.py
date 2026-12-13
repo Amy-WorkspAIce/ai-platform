@@ -35,14 +35,21 @@ ids, and anything still unresolved. Drop pleasantries and repetition. Write comp
 (bullets are fine), at most ~300 words. If a previous summary is given, merge it in."""
 
 
-def context_size(settings) -> int:
-    """The model context window: AMY_CONTEXT_TOKENS, else Ollama's configured length."""
+DEFAULT_CONTEXT = 16384
+
+
+def context_size(settings, user_settings=None) -> int:
+    """The model context window: the Settings page's choice, else AMY_CONTEXT_TOKENS, else
+    Ollama's configured length (OLLAMA_CONTEXT_LENGTH)."""
+    chosen = getattr(user_settings, "context_length", None) if user_settings else None
+    if chosen:
+        return int(chosen)
     if settings.context_tokens:
         return settings.context_tokens
     try:
-        return int(os.environ.get("OLLAMA_CONTEXT_LENGTH") or 16384)
+        return int(os.environ.get("OLLAMA_CONTEXT_LENGTH") or DEFAULT_CONTEXT)
     except ValueError:
-        return 16384
+        return DEFAULT_CONTEXT
 
 
 def estimate_tokens(value) -> int:
