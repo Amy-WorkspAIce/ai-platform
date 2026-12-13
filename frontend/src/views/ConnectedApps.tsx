@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Api, Connector } from "../api";
+import type { Api, Connector, GitHubStatus } from "../api";
 
 /**
  * Settings: apps whose tools Amy can use in chat. The hub adds the suite's apps (Docs, Sheets,
@@ -47,10 +47,11 @@ export function ConnectedApps({ api }: { api: Api }) {
         Amy can read and change your things in these apps when you ask in chat ("add a summary to my Q3 plan"). Apps you
         install from the hub connect by themselves. Anything that serves MCP over HTTP can be added by URL.
       </p>
+      <GitHubApp api={api} />
       {list === null ? (
         <p className="muted small">Loading…</p>
       ) : list.length === 0 && !adding ? (
-        <p className="muted small">No apps connected yet.</p>
+        <p className="muted small">No other apps connected yet.</p>
       ) : (
         <ul className="connectors">
           {list.map((c) => (
@@ -129,6 +130,113 @@ export function ConnectedApps({ api }: { api: Api }) {
       )}
       {error && <p className="error small">{error}</p>}
     </section>
+  );
+}
+
+/** GitHub, built in: a token turns it on (and gives agent mode's git the same access). */
+function GitHubApp({ api }: { api: Api }) {
+  const [status, setStatus] = useState<GitHubStatus | null>(null);
+  const [token, setToken] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.settings().then((s) => setStatus(s.github)).catch(() => undefined);
+  }, [api]);
+
+  async function act(fn: () => Promise<GitHubStatus>) {
+    setBusy(true);
+    setError("");
+    try {
+      setStatus(await fn());
+      setToken("");
+      setEditing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!status) return null;
+  const fromEnv = status.source === "env";
+  return (
+    <ul className="connectors">
+      <li className="connector">
+        <div className="connector-head">
+          <strong>GitHub</strong>
+          <span className="tag">Built in</span>
+          {!status.token_set ? (
+            <span className="tag">Not connected</span>
+          ) : !status.enabled ? (
+            <span className="tag">Off</span>
+          ) : (
+            <span className="tag tools">{status.tools.length} tools</span>
+          )}
+          <span className="connector-actions">
+            {status.token_set && (
+              <button className="link small" disabled={busy} onClick={() => void act(() => api.setGithubEnabled(!status.enabled))}>
+                {status.enabled ? "Turn off" : "Turn on"}
+              </button>
+            )}
+            {!fromEnv && !editing && (
+              <button className="link small" disabled={busy} onClick={() => setEditing(true)}>
+                {status.token_set ? "Replace token" : "Connect"}
+              </button>
+            )}
+            {status.token_set && !fromEnv && (
+              <button
+                className="link small danger"
+                disabled={busy}
+                onClick={() => confirm("Remove the GitHub token? Chat loses GitHub, and agent mode can't push or clone private repos.") && void act(api.clearGithubToken)}
+              >
+                Remove
+              </button>
+            )}
+          </span>
+        </div>
+        <p className="muted small">
+          {status.token_set
+            ? `Connected${status.username ? ` as ${status.username}` : ""}${fromEnv ? " (set by AMY_GITHUB_TOKEN)" : ""}${
+                status.scopes.length ? ` · scopes: ${status.scopes.join(", ")}` : ""
+              }. Amy can read and search repos, issues, pull requests, files, commits and CI runs, and open, comment on or update issues (asking you first). Agent mode's git uses the same token.`
+            : "Lets Amy work with your repos, issues and pull requests, and lets agent mode clone private repos and push. Use a fine-grained token limited to the repos you want (Contents, Issues, Pull requests, Actions: read; Issues: write to let Amy file and comment)."}
+        </p>
+        {editing && (
+          <div className="token-row">
+            <input
+              type="password"
+              autoFocus
+              placeholder="GitHub token (github_pat_… or ghp_…)"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && token.trim() && void act(() => api.saveGithubToken(token.trim()))}
+            />
+            <button className="primary" disabled={busy || token.trim().length < 8} onClick={() => void act(() => api.saveGithubToken(token.trim()))}>
+              {busy ? "Checking…" : "Save"}
+            </button>
+            <button className="link small" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+          </div>
+        )}
+        {status.token_set && status.enabled && (
+          <details className="small">
+            <summary className="muted">What Amy can do here</summary>
+            <ul className="connector-tools">
+              {status.tools.map((t) => (
+                <li key={t.name}>
+                  <code>{t.name}</code> {t.description}
+                  {t.changes && <span className="muted"> (asks you first)</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {error && <p className="error small">{error}</p>}
+      </li>
+    </ul>
   );
 }
 

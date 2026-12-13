@@ -664,3 +664,5 @@ details.rule summary { cursor: pointer; }
 .user-turn:hover .user-actions, .user-turn:focus-within .user-actions { opacity: 1; }
 .user-turn.latest .user-actions { opacity: 0.75; }
 @media (hover: none) { .user-actions { opacity: 1; } }
+.token-row { display: flex; gap: 0.5rem; align-items: center; margin: 0.4rem 0; flex-wrap: wrap; }
+.token-row input { flex: 1; min-width: 220px; }

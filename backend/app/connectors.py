@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from app import github_app
 from app.mcp_client import McpClient, McpError, result_text
 from app.tools import Tool
 from app.tools.workspace import ToolError
@@ -85,7 +86,7 @@ class Connectors:
         """Every enabled connector that answered, with its tools (all closed; see choose_open)."""
         enabled = [c for c in self.db.list_connectors() if c["enabled"]]
         statuses = await asyncio.gather(*(self.refresh(c) for c in enabled))
-        return [
+        apps = [
             ChatApp(
                 connector["id"],
                 connector["name"],
@@ -95,6 +96,17 @@ class Connectors:
             for connector, status in zip(enabled, statuses, strict=True)
             if not status.error
         ]
+        # GitHub, built in: offered once a token is set (Settings → Connected apps).
+        us = getattr(self.state, "user_settings", None)
+        auth = us.github() if us else None
+        if auth and auth.token and us.github_enabled and github_app.ID not in {a.id for a in apps}:
+            tools = github_app.github_tools(lambda: us.github().token, self.http)
+            apps.append(
+                ChatApp(
+                    github_app.ID, github_app.NAME, github_app.instructions(auth.username), tools
+                )
+            )
+        return apps
 
     def wrap(self, connector: dict, spec: dict) -> Tool:
         """An app's MCP tool as a chat tool."""

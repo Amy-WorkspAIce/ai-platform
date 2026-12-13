@@ -19,7 +19,7 @@ All settings are environment variables. None are required.
 | `AMY_WEB_ALLOW_PRIVATE` | `false` | Let `fetch_url` reach private/LAN addresses. |
 | `AMY_HF_TOKEN` | *(none)* | Hugging Face token for gated models. Normally set on the **Settings** page; this variable overrides it and makes it read-only there. |
 | `AMY_CATALOG_WARMUP` | `true` | Fetch model listings (Ollama library, Hugging Face) at startup and refresh them periodically. |
-| `AMY_GITHUB_TOKEN` | *(none)* | Token for agent git operations on github.com (clone private repos, push). Use a fine-grained token. |
+| `AMY_GITHUB_TOKEN` | *(none)* | GitHub token for the GitHub connected app and agent git operations (clone private repos, push). Usually set in **Settings → Connected apps → GitHub** instead; this overrides it. Use a fine-grained token. |
 | `AMY_AGENT_MAX_STEPS` | `40` | Maximum model turns per agent request. |
 | `AMY_AGENT_COMMAND_TIMEOUT` | `600` | Maximum seconds per agent command. |
 | `AMY_CONTEXT_TOKENS` | `0` | Context window the chat is fitted to, in tokens. `0` uses `OLLAMA_CONTEXT_LENGTH` (or 16384). Set it when using an external engine with a different window. **Settings → Context length** overrides both. |

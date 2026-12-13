@@ -5,10 +5,11 @@ from pydantic import BaseModel, Field
 
 from app import __version__, context, routing
 from app.delegation import CAPABILITIES, installed_for
+from app.github_app import github_tools
 from app.ollama_admin import restart_bundled
 from app.security import require_api_key
 from app.tools.web import provider_chain
-from app.user_settings import UserSettings, verify_hf_token
+from app.user_settings import UserSettings, verify_github_token, verify_hf_token
 
 router = APIRouter(prefix="/api/settings", dependencies=[Depends(require_api_key)])
 
@@ -42,6 +43,25 @@ def store(request: Request) -> UserSettings:
     return request.app.state.user_settings
 
 
+def github_status(us: UserSettings) -> dict:
+    gh = us.github()
+    tools = github_tools(lambda: None, None)  # just their names and descriptions
+    return {
+        "token_set": bool(gh.token),
+        "username": gh.username,
+        "scopes": gh.scopes,
+        "source": gh.source,
+        "enabled": us.github_enabled,
+        "tools": [
+            {"name": t.name, "description": t.description, "changes": t.mutating} for t in tools
+        ],
+    }
+
+
+class EnabledBody(BaseModel):
+    enabled: bool
+
+
 def huggingface_status(us: UserSettings) -> dict:
     hf = us.huggingface()
     return {"token_set": bool(hf.token), "username": hf.username, "source": hf.source}
@@ -53,6 +73,7 @@ async def get_settings(request: Request) -> dict:
     return {
         "version": __version__,
         "huggingface": huggingface_status(store(request)),
+        "github": github_status(store(request)),
         "search": {"providers": provider_chain(s), "bundled_searxng": s.bundled_searxng},
         "web_access": store(request).web_access,
         "voice": store(request).voice,
@@ -157,3 +178,34 @@ async def clear_hf_token(request: Request) -> dict:
         raise HTTPException(409, "The token is set by AMY_HF_TOKEN in the container config.")
     us.clear_hf_token()
     return huggingface_status(us)
+
+
+@router.put("/github")
+async def set_github_token(request: Request, body: TokenBody) -> dict:
+    """The GitHub token for the GitHub connected app and agent mode's git (checked first)."""
+    us = store(request)
+    if us.github().source == "env":
+        raise HTTPException(409, "The token is set by AMY_GITHUB_TOKEN in the container config.")
+    token = body.token.strip()
+    try:
+        username, scopes = await verify_github_token(token, request.app.state.http)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    us.save_github_token(token, username, scopes)
+    return github_status(us)
+
+
+@router.delete("/github")
+async def clear_github_token(request: Request) -> dict:
+    us = store(request)
+    if us.github().source == "env":
+        raise HTTPException(409, "The token is set by AMY_GITHUB_TOKEN in the container config.")
+    us.clear_github_token()
+    return github_status(us)
+
+
+@router.put("/github/enabled")
+async def set_github_enabled(request: Request, body: EnabledBody) -> dict:
+    """Offer (or stop offering) the GitHub app's tools in chat; the token stays."""
+    store(request).set_github_enabled(body.enabled)
+    return github_status(store(request))

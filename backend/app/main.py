@@ -77,7 +77,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.jobs = JobRegistry()
     app.state.video_jobs = {}
     app.state.background_tasks = set()
-    app.state.user_settings = UserSettings(settings.data_dir, settings.hf_token)
+    app.state.user_settings = UserSettings(
+        settings.data_dir, settings.hf_token, settings.github_token
+    )
     app.state.agent_runs = RunRegistry()
     app.state.db = Database(settings.data_dir / "amy.db")
     app.state.connectors = Connectors(app.state)

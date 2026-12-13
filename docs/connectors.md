@@ -40,3 +40,15 @@ conversation used. The others are listed in the system prompt as *closed*, and t
 loads one with the `open_app(app=<id>)` tool, which adds that app's tools to the running
 chat. With few apps (or a long context) every app's tools are sent as before. See
 `choose_open` in `backend/app/connectors.py`.
+
+## GitHub (built in)
+
+GitHub is a connected app built into the AI Platform (`backend/app/github_app.py`) rather than
+GitHub's own MCP server, whose ~100 tools would swamp small models. Add a token in
+**Settings → Connected apps → GitHub** (or `AMY_GITHUB_TOKEN`, which wins and makes it
+read-only); it's checked against `GET /user` and stored in `/data/secrets/github.json`. Chat
+then offers 11 tools (`github_*`): list repos, search issues/PRs/repos, read an issue or PR
+(with comments, changed files and optionally the diff), read files and folders, recent
+commits and GitHub Actions runs, and (asking first) create issues, comment, and update or
+close issues and PRs. Like other apps it loads on demand. Agent mode's git uses the same
+token. A fine-grained token limited to the repos you want is best.

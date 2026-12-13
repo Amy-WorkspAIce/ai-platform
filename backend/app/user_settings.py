@@ -15,6 +15,7 @@ import httpx
 log = logging.getLogger(__name__)
 
 HF_WHOAMI = "https://huggingface.co/api/whoami-v2"
+GITHUB_USER = "https://api.github.com/user"
 
 
 @dataclass
@@ -24,11 +25,23 @@ class HuggingFaceAuth:
     source: str | None  # "env" | "ui" | None
 
 
+@dataclass
+class GitHubAuth:
+    token: str | None
+    username: str | None
+    scopes: list[str]
+    source: str | None  # "env" | "ui" | None
+
+
 class UserSettings:
-    def __init__(self, data_dir: Path, env_hf_token: str | None = None):
+    def __init__(
+        self, data_dir: Path, env_hf_token: str | None = None, env_github_token: str | None = None
+    ):
         self._hf_file = data_dir / "secrets" / "huggingface.json"
+        self._gh_file = data_dir / "secrets" / "github.json"
         self._prefs_file = data_dir / "settings.json"
         self._env_hf_token = env_hf_token
+        self._env_github_token = env_github_token
 
     # ---- preferences (non-secret) ----
 
@@ -104,6 +117,38 @@ class UserSettings:
         prefs["web_access"] = enabled
         self._save_prefs(prefs)
 
+    # ---- GitHub (the GitHub connected app and agent mode's git) ----
+
+    def github(self) -> GitHubAuth:
+        if self._env_github_token:
+            return GitHubAuth(self._env_github_token, None, [], "env")
+        try:
+            data = json.loads(self._gh_file.read_text(encoding="utf-8"))
+            return GitHubAuth(
+                data.get("token"), data.get("username"), data.get("scopes") or [], "ui"
+            )
+        except (OSError, ValueError):
+            return GitHubAuth(None, None, [], None)
+
+    def save_github_token(self, token: str, username: str | None, scopes: list[str]) -> None:
+        self._gh_file.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self._gh_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"token": token, "username": username, "scopes": scopes}, f)
+
+    def clear_github_token(self) -> None:
+        self._gh_file.unlink(missing_ok=True)
+
+    @property
+    def github_enabled(self) -> bool:
+        """Offer the GitHub app's tools in chat (when a token is set)."""
+        return bool(self._prefs().get("github_enabled", True))
+
+    def set_github_enabled(self, enabled: bool) -> None:
+        prefs = self._prefs()
+        prefs["github_enabled"] = enabled
+        self._save_prefs(prefs)
+
     # ---- Hugging Face ----
 
     def huggingface(self) -> HuggingFaceAuth:
@@ -127,6 +172,25 @@ class UserSettings:
 
     def clear_hf_token(self) -> None:
         self._hf_file.unlink(missing_ok=True)
+
+
+async def verify_github_token(token: str, client: httpx.AsyncClient) -> tuple[str, list[str]]:
+    """The GitHub login and scopes (classic tokens; fine-grained ones have none) for a token,
+    or raise ValueError."""
+    try:
+        resp = await client.get(
+            GITHUB_USER,
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+            timeout=15,
+        )
+    except httpx.HTTPError as exc:
+        raise ValueError(f"Couldn't reach GitHub: {exc}") from exc
+    if resp.status_code == 401:
+        raise ValueError("GitHub rejected this token. Check that it's copied correctly.")
+    if resp.is_error:
+        raise ValueError(f"GitHub returned HTTP {resp.status_code}")
+    scopes = [s.strip() for s in resp.headers.get("x-oauth-scopes", "").split(",") if s.strip()]
+    return resp.json().get("login") or "unknown", scopes
 
 
 async def verify_hf_token(token: str, client: httpx.AsyncClient) -> str:

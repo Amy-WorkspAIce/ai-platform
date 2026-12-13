@@ -136,7 +136,8 @@ def get_workspace(request: Request, name: str) -> Workspace:
     settings = request.app.state.settings
     home = settings.data_dir / "agent-home"
     home.mkdir(parents=True, exist_ok=True)
-    return Workspace(path, github_token=settings.github_token, home=home)
+    token = request.app.state.user_settings.github().token
+    return Workspace(path, github_token=token, home=home)
 
 
 def system_prompt(
@@ -480,15 +481,14 @@ async def create_workspace(request: Request, body: WorkspaceCreate) -> dict:
     if not re.match(r"^(https://|git@)[\w.@:/~+-]+$", body.git_url):
         raise HTTPException(400, "Use an https:// or git@ repository URL")
     settings = request.app.state.settings
-    env = Workspace(
-        workspaces_root(request), settings.github_token, settings.data_dir / "agent-home"
-    ).env()
+    token = request.app.state.user_settings.github().token
+    env = Workspace(workspaces_root(request), token, settings.data_dir / "agent-home").env()
     started = time.time()
     owner = github_owner(body.git_url)
     if owner is None:
         await _clone(body.git_url, path, env)
         return {"name": body.name, "seconds": round(time.time() - started, 1)}
-    repos = await _owner_repos(owner, settings.github_token)
+    repos = await _owner_repos(owner, token)
     if not repos:
         raise HTTPException(400, f"No repositories found for '{owner}' on GitHub")
     path.mkdir()

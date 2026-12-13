@@ -299,6 +299,11 @@ export class Api {
       method: "PUT",
       body: JSON.stringify({ tokens }),
     });
+  saveGithubToken = (token: string) =>
+    this.request<GitHubStatus>("/api/settings/github", { method: "PUT", body: JSON.stringify({ token }) });
+  clearGithubToken = () => this.request<GitHubStatus>("/api/settings/github", { method: "DELETE" });
+  setGithubEnabled = (enabled: boolean) =>
+    this.request<GitHubStatus>("/api/settings/github/enabled", { method: "PUT", body: JSON.stringify({ enabled }) });
   saveWebAccess = (enabled: boolean) =>
     this.request<{ web_access: boolean }>("/api/settings/web", {
       method: "PUT",
@@ -420,6 +425,17 @@ export type AppSettings = {
   voice: string | null;
   models: Record<"chat" | "coding" | "image" | "video" | "speech" | "transcription", ModelChoice>;
   context: ContextInfo;
+  github: GitHubStatus;
+};
+
+/** GitHub, built in as a connected app; its token is also agent mode's for git. */
+export type GitHubStatus = {
+  token_set: boolean;
+  username: string | null;
+  scopes: string[];
+  source: "env" | "ui" | null;
+  enabled: boolean;
+  tools: { name: string; description: string; changes: boolean }[];
 };
 
 /** The context window chats use (tokens): chosen in Settings, else the server's default. */
