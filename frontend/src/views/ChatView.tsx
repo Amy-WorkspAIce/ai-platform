@@ -10,6 +10,7 @@ import {
   type Attachment,
   type ChatDetails as Details,
   type ModelInfo,
+  type ReplyStats,
   type StoredMessage,
   type WorkspaceInfo,
 } from "../api";
@@ -39,7 +40,7 @@ type ToolStatus = "awaiting" | "running" | "ok" | "error";
 
 type Item =
   | { kind: "user"; content: string }
-  | { kind: "assistant"; content: string; reasoning: string }
+  | { kind: "assistant"; content: string; reasoning: string; stats?: ReplyStats }
   | { kind: "notice"; text: string; memory?: boolean }
   | {
       kind: "tool";
@@ -129,7 +130,7 @@ function itemsFrom(messages: StoredMessage[]): Item[] {
     if (m.role === "user") items.push({ kind: "user", content: m.content });
     else if (m.role === "assistant") {
       if (m.content || m.reasoning) {
-        items.push({ kind: "assistant", content: m.content, reasoning: m.reasoning ?? "" });
+        items.push({ kind: "assistant", content: m.content, reasoning: m.reasoning ?? "", stats: m.meta?.stats });
       }
       for (const call of m.meta?.tool_calls ?? []) {
         const args = parseArgs(call.function.arguments);
@@ -298,7 +299,6 @@ export function ChatView({
   useEffect(() => () => abort.current?.abort(), []);
 
   const noModels = models !== null && models.length === 0;
-  const needsWorkspace = mode === "agent" && !workspace;
 
   function appendText(field: "content" | "reasoning", delta: string) {
     setItems((prev) => {
@@ -359,6 +359,15 @@ export function ChatView({
       case "notice":
         setItems((prev) => [...prev, { kind: "notice", text: e.message }]);
         break;
+      case "stats": {
+        // Belongs to the reply just streamed (a step that only called tools has none on screen).
+        const { type: _, ...stats } = e;
+        setItems((prev) => {
+          const last = prev[prev.length - 1];
+          return last?.kind === "assistant" && !last.stats ? [...prev.slice(0, -1), { ...last, stats }] : prev;
+        });
+        break;
+      }
       case "answer_done":
         // The reply is complete; memory may still be updating in the background.
         setBusy(false);
@@ -398,7 +407,8 @@ export function ChatView({
         message: text,
         conversation_id: convId.current,
         mode,
-        workspace: mode === "agent" ? workspace : null,
+        // No workspace picked: the server uses the default "scratch" one.
+        workspace: mode === "agent" ? workspace || null : null,
         auto_approve: autoApprove,
         folder_id: convId.current ? undefined : folderId,
       },
@@ -435,7 +445,7 @@ export function ChatView({
 
   async function send() {
     const typed = input.trim();
-    if ((!typed && !pendingImages.length) || !model || busy || needsWorkspace) return;
+    if ((!typed && !pendingImages.length) || !model || busy) return;
     const notes = pendingImages.map((p) => `[Attached image: image_id=${p.id} (${p.name.replace(/[()\]]/g, "")})]`);
     const text = [typed || "Here's an image.", ...notes].join("\n\n");
     setPendingImages([]);
@@ -549,11 +559,9 @@ export function ChatView({
           placeholder={
             noModels
               ? "Install a model to start chatting"
-              : needsWorkspace
-                ? "Choose or create a workspace for the agent first"
-                : mode === "agent"
-                  ? "Describe a change or feature…"
-                  : "Message Amy…"
+              : mode === "agent"
+                ? "Describe a change or feature…"
+                : "Message Amy…"
           }
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
@@ -586,7 +594,7 @@ export function ChatView({
             Stop
           </button>
         ) : (
-          <button type="submit" className="primary" disabled={(!input.trim() && !pendingImages.length) || !model || needsWorkspace}>
+          <button type="submit" className="primary" disabled={(!input.trim() && !pendingImages.length) || !model}>
             Send
           </button>
         )}
@@ -682,6 +690,7 @@ export function ChatView({
                   api={api}
                   content={item.content}
                   reasoning={item.reasoning}
+                  stats={item.stats}
                   ttsModel={ttsModel}
                   streaming={busy && i === lastIndex}
                   onShowThinking={() => showDetails("thinking", turnOf[i])}
@@ -761,6 +770,7 @@ function AssistantMessage({
   api,
   content,
   reasoning,
+  stats,
   ttsModel,
   streaming,
   onShowThinking,
@@ -770,6 +780,7 @@ function AssistantMessage({
   reasoning: string;
   ttsModel?: string;
   streaming: boolean;
+  stats?: ReplyStats;
   onShowThinking: () => void;
 }) {
   const thinking = thinkingOf(content, reasoning);
@@ -792,9 +803,10 @@ function AssistantMessage({
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
         </div>
       )}
-      {answer && !streaming && ttsModel && (
+      {answer && !streaming && (ttsModel || stats) && (
         <div className="msg-actions">
-          <SpeakButton api={api} model={ttsModel} text={speakable(answer)} />
+          {ttsModel && <SpeakButton api={api} model={ttsModel} text={speakable(answer)} />}
+          {stats && <ReplyDetails stats={stats} />}
         </div>
       )}
     </div>
@@ -914,15 +926,13 @@ function WorkspacePicker({
   return (
     <span className="workspace-picker">
       <select
-        value={workspaces?.some((w) => w.name === value) ? value : ""}
+        value={value !== "scratch" && workspaces?.some((w) => w.name === value) ? value : ""}
         disabled={disabled}
         onChange={(e) => (e.target.value === "__new" ? setCreating(true) : onChange(e.target.value))}
         aria-label="Workspace"
       >
-        <option value="" disabled>
-          Workspace…
-        </option>
-        {workspaces?.map((w) => (
+        <option value="">Scratch (default)</option>
+        {workspaces?.filter((w) => w.name !== "scratch").map((w) => (
           <option key={w.name} value={w.name}>
             {w.name}
             {w.git?.branch ? ` (${w.git.branch}${w.git.changes ? `, ${w.git.changes} changed` : ""})` : ""}
@@ -1082,5 +1092,56 @@ function MicButton({
         <Icon name="mic" size={18} label="Dictate" />
       )}
     </button>
+  );
+}
+
+const secs = (ms: number | null) => (ms === null ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`);
+
+/** Quick details under a reply: model, speed and time; click for the rest. */
+function ReplyDetails({ stats }: { stats: ReplyStats }) {
+  const [open, setOpen] = useState(false);
+  const est = stats.estimated ? "~" : "";
+  const quick = [
+    stats.model.split("/").pop(),
+    stats.tokens_per_sec !== null && `${est}${stats.tokens_per_sec} tok/s`,
+    stats.duration_ms !== null && secs(stats.duration_ms),
+  ].filter(Boolean);
+  return (
+    <span className="reply-details">
+      <button type="button" className="link small muted" onClick={() => setOpen((o) => !o)} title="Details of this reply">
+        {quick.join(" · ")}
+      </button>
+      {open && (
+        <dl className="reply-details-card">
+          <dt>Model</dt>
+          <dd>{stats.model}</dd>
+          <dt>Speed</dt>
+          <dd>{stats.tokens_per_sec !== null ? `${est}${stats.tokens_per_sec} tokens/s` : "–"}</dd>
+          <dt>First token after</dt>
+          <dd>{secs(stats.ttft_ms) || "–"}</dd>
+          {stats.thinking_ms !== null && (
+            <>
+              <dt>Thinking</dt>
+              <dd>{secs(stats.thinking_ms)}</dd>
+            </>
+          )}
+          <dt>Total time</dt>
+          <dd>{secs(stats.duration_ms) || "–"}</dd>
+          <dt>Tokens out / in</dt>
+          <dd>
+            {est}
+            {stats.output_tokens.toLocaleString()} / {est}
+            {stats.input_tokens.toLocaleString()}
+          </dd>
+          {!!stats.tool_calls && (
+            <>
+              <dt>Tool calls</dt>
+              <dd>{stats.tool_calls}</dd>
+            </>
+          )}
+          {stats.estimated && <dd className="muted small full">~ estimated: this model server doesn't report token counts.</dd>}
+        </dl>
+      )}
+    </span>
   );
 }

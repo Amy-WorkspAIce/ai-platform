@@ -68,8 +68,10 @@ the model reach.
 
 ## Agent mode
 
-Switch the toolbar to **Agent** and pick or create a **workspace**. Workspaces are folders in
-`/data/workspaces/<name>`. Create an empty one, or clone a git repository.
+Switch the toolbar to **Agent** and, if you like, pick or create a **workspace**. Workspaces
+are folders in `/data/workspaces/<name>`. Create an empty one, or clone a git repository.
+Without one picked, Amy works in the default `scratch` workspace (made on first use, kept
+between chats).
 
 Describe what you want ("add a dark mode toggle", "fix the failing test"), and the agent will:
 look around, edit files, run commands (tests, builds, git), and report back.

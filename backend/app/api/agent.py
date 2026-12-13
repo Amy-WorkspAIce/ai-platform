@@ -116,6 +116,10 @@ class WorkspaceCreate(BaseModel):
     git_url: str | None = None
 
 
+# Where agent mode works when no workspace was picked (an empty folder, kept between chats).
+DEFAULT_WORKSPACE = "scratch"
+
+
 def workspaces_root(request: Request) -> Path:
     root = request.app.state.settings.data_dir / "workspaces"
     root.mkdir(parents=True, exist_ok=True)
@@ -189,7 +193,9 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     ws: Workspace | None = None
     if req.mode == "agent":
         if not req.workspace:
-            raise HTTPException(400, "Agent mode needs a workspace")
+            # No workspace picked: work in a default one, made on first use.
+            req.workspace = DEFAULT_WORKSPACE
+            (workspaces_root(request) / DEFAULT_WORKSPACE).mkdir(exist_ok=True)
         ws = get_workspace(request, req.workspace)
         for tool in workspace_tools(ws, state.settings.agent_command_timeout):
             toolset.add(tool)

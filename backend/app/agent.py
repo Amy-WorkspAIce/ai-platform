@@ -10,6 +10,7 @@ Events are pushed to an asyncio queue and streamed to the browser as server-sent
     {"type": "text" | "reasoning", "delta"}
     {"type": "tool_call", "id", "name", "arguments", "summary", "needs_approval"}
     {"type": "tool_result", "id", "ok", "output", "attachments"?}
+    {"type": "stats", "model", "ttft_ms", "duration_ms", ...}  (after each model turn)
     {"type": "error", "message"}
     {"type": "done"}
 """
@@ -24,7 +25,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from app.context import fit
+from app.context import estimate_tokens, fit
 from app.providers import Provider
 from app.tools import Toolset
 from app.tools.web import WebError
@@ -116,7 +117,7 @@ async def run_agent(
             # Tool results pile up between steps; trim old ones if we're near the limit.
             fit(messages, context_budget)
         try:
-            content, reasoning, calls = await _stream_turn(
+            content, reasoning, calls, stats = await _stream_turn(
                 run, provider, model, client, messages, toolset
             )
         except ToolsUnsupported:
@@ -143,13 +144,12 @@ async def run_agent(
                 for c in calls
             ]
         messages.append(assistant)
+        await run.emit({"type": "stats", **stats})
+        meta: dict = {"stats": stats}
+        if calls:
+            meta["tool_calls"] = assistant["tool_calls"]
         persist(
-            {
-                "role": "assistant",
-                "content": content,
-                "reasoning": reasoning or None,
-                "meta": {"tool_calls": assistant["tool_calls"]} if calls else None,
-            }
+            {"role": "assistant", "content": content, "reasoning": reasoning or None, "meta": meta}
         )
         if not calls:
             return
@@ -187,6 +187,10 @@ async def run_agent(
     )
 
 
+# Servers that turn down stream_options (rare), so it isn't sent to them again.
+_NO_USAGE: set[str] = set()
+
+
 async def _stream_turn(
     run: AgentRun,
     provider: Provider,
@@ -194,15 +198,20 @@ async def _stream_turn(
     client: httpx.AsyncClient,
     messages: list[dict],
     toolset: Toolset,
-) -> tuple[str, str, list[dict]]:
+) -> tuple[str, str, list[dict], dict]:
+    """One model call, streamed. Returns (content, reasoning, tool calls, stats)."""
     payload: dict = {"model": model, "messages": messages, "stream": True}
+    server = provider.url("chat/completions")
+    if server not in _NO_USAGE:
+        payload["stream_options"] = {"include_usage": True}  # token counts in the last chunk
     if toolset:
         payload["tools"] = toolset.schemas()
     content, reasoning = "", ""
     calls: dict[int, dict] = {}
-    req = client.build_request(
-        "POST", provider.url("chat/completions"), json=payload, headers=provider.headers()
-    )
+    usage: dict = {}
+    started = time.monotonic()
+    first = first_text = first_thought = None
+    req = client.build_request("POST", server, json=payload, headers=provider.headers())
     try:
         resp = await client.send(req, stream=True)
     except httpx.HTTPError as exc:
@@ -211,6 +220,10 @@ async def _stream_turn(
         if resp.status_code >= 400:
             await resp.aread()
             message = _error_message(resp)
+            if "stream_options" in message and "stream_options" in payload:
+                _NO_USAGE.add(server)
+                await resp.aclose()
+                return await _stream_turn(run, provider, model, client, messages, toolset)
             if "can't use tools" in message:
                 raise ToolsUnsupported(message)
             raise ModelError(message)
@@ -220,13 +233,23 @@ async def _stream_turn(
             data = line[5:].strip()
             if not data or data == "[DONE]":
                 continue
-            choice = (json.loads(data).get("choices") or [{}])[0]
+            chunk = json.loads(data)
+            if chunk.get("usage"):
+                usage = chunk["usage"]
+            choice = (chunk.get("choices") or [{}])[0]
             delta = choice.get("delta") or {}
+            said = ("content", "tool_calls", "reasoning", "reasoning_content")
+            if first is None and any(delta.get(k) for k in said):
+                first = time.monotonic()
             if delta.get("content"):
+                if first_text is None:
+                    first_text = time.monotonic()
                 content += delta["content"]
                 await run.emit({"type": "text", "delta": delta["content"]})
             think = delta.get("reasoning") or delta.get("reasoning_content")
             if think:
+                if first_thought is None:
+                    first_thought = time.monotonic()
                 reasoning += think
                 await run.emit({"type": "reasoning", "delta": think})
             for tc in delta.get("tool_calls") or []:
@@ -246,7 +269,40 @@ async def _stream_turn(
     ordered = [calls[i] for i in sorted(calls)]
     for n, c in enumerate(ordered):
         c["id"] = c["id"] or f"call_{uuid.uuid4().hex[:12]}_{n}"
-    return content, reasoning, ordered
+    ended = time.monotonic()
+    written = content + reasoning + "".join(c["arguments"] for c in ordered)
+    stats = _stats(
+        model, (started, first, first_text, first_thought, ended), usage, written, messages
+    )
+    stats["tool_calls"] = len(ordered)
+    return content, reasoning, ordered, stats
+
+
+def _stats(model: str, times: tuple, usage: dict, written: str, messages: list) -> dict:
+    """Quick details of one reply: speed, size and time to first token. Token counts come
+    from the server when it reports them, else they're estimated (and marked so)."""
+    started, first, first_text, first_thought, ended = times
+    out_tokens = usage.get("completion_tokens")
+    in_tokens = usage.get("prompt_tokens")
+    estimated = out_tokens is None
+    if out_tokens is None:
+        out_tokens = estimate_tokens(written) if written else 0
+    if in_tokens is None:
+        in_tokens = estimate_tokens(messages)
+    generating = ended - (first or started)
+    ms = lambda a, b: round((b - a) * 1000) if a is not None and b is not None else None  # noqa: E731
+    return {
+        "model": model,
+        "ttft_ms": ms(started, first),
+        "duration_ms": ms(started, ended),
+        "thinking_ms": ms(first_thought, first_text or ended) if first_thought else None,
+        "output_tokens": out_tokens,
+        "input_tokens": in_tokens,
+        "tokens_per_sec": round(out_tokens / generating, 1)
+        if generating > 0.05 and out_tokens
+        else None,
+        "estimated": estimated,
+    }
 
 
 def _error_message(resp: httpx.Response) -> str:

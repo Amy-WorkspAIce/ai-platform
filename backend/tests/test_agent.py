@@ -353,11 +353,22 @@ def test_agent_chat_streams_and_saves(client):
     assert conv["settings"]["mode"] == "agent"
 
 
-def test_agent_mode_requires_workspace(client):
-    r = client.post(
-        "/api/agent/chat", headers=AUTH, json={"model": "fake/m", "message": "x", "mode": "agent"}
+def test_agent_mode_without_a_workspace_uses_the_default_one(client):
+    client.app.state.http = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(400, json={"error": {"message": "x"}})
+        )
     )
-    assert r.status_code == 400
+    with client.stream(
+        "POST",
+        "/api/agent/chat",
+        headers=AUTH,
+        json={"model": "fake/m", "message": "x", "mode": "agent"},
+    ) as r:
+        assert r.status_code == 200
+        r.read()
+    names = [w["name"] for w in client.get("/api/workspaces", headers=AUTH).json()]
+    assert "scratch" in names
 
 
 def test_model_without_tool_support(client):
@@ -456,3 +467,65 @@ def test_system_prompt_explains_date_and_web_access():
     assert "not a trick" in no_web and "do NOT have web access" in no_web
     with_web = system_prompt(AgentChatRequest(model="m", message="x", web=True))
     assert "You have web access" in with_web and "do NOT" not in with_web
+
+
+def test_replies_carry_quick_stats(tmp_path):
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        body = sse_body([{"content": "Hello "}, {"content": "there."}]).decode()
+        usage = {"choices": [], "usage": {"prompt_tokens": 120, "completion_tokens": 7}}
+        body = body.replace("data: [DONE]", f"data: {json.dumps(usage)}\n\ndata: [DONE]")
+        return httpx.Response(
+            200, content=body.encode(), headers={"content-type": "text/event-stream"}
+        )
+
+    async def go():
+        run, saved = AgentRun(), []
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        await run_agent(run, provider=Provider("fake", "http://fake/v1"), model="m", client=client,
+                        messages=[{"role": "user", "content": "hi"}], toolset=Toolset(),
+                        persist=saved.append)  # fmt: skip
+        events = []
+        while not run.queue.empty():
+            events.append(run.queue.get_nowait())
+        return events, saved
+
+    events, saved = asyncio.run(go())
+    assert seen[0]["stream_options"] == {"include_usage": True}
+    stats = next(e for e in events if e["type"] == "stats")
+    assert stats["model"] == "m" and stats["output_tokens"] == 7 and stats["input_tokens"] == 120
+    assert stats["estimated"] is False and stats["ttft_ms"] is not None and stats["tool_calls"] == 0
+    assert saved[-1]["meta"]["stats"]["output_tokens"] == 7
+
+
+def test_servers_without_stream_options_get_estimates(tmp_path):
+    import app.agent as agent_mod
+
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        if "stream_options" in body:
+            return httpx.Response(400, json={"error": {"message": "unknown field stream_options"}})
+        return httpx.Response(200, content=sse_body([{"content": "word " * 40}]),
+                              headers={"content-type": "text/event-stream"})  # fmt: skip
+
+    async def go():
+        run, saved = AgentRun(), []
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        await run_agent(run, provider=Provider("old", "http://old/v1"), model="m", client=client,
+                        messages=[{"role": "user", "content": "hi"}], toolset=Toolset(),
+                        persist=saved.append)  # fmt: skip
+        return saved
+
+    agent_mod._NO_USAGE.discard("http://old/v1/chat/completions")
+    saved = asyncio.run(go())
+    assert len(seen) == 2 and "stream_options" not in seen[1]
+    stats = saved[-1]["meta"]["stats"]
+    assert stats["estimated"] is True and stats["output_tokens"] > 10
+    # Remembered: the next call doesn't try again.
+    asyncio.run(go())
+    assert "stream_options" not in seen[-1]

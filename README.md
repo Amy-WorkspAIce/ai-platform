@@ -46,6 +46,9 @@ call, and it can act on those apps through their APIs.
   streaming, markdown, dictation (the mic button, with Whisper installed; browsers allow the
   microphone only over HTTPS or on localhost, so the container also serves HTTPS on port 8443)
   and read-aloud.
+- **Reply details**: under each reply, the model, speed (tokens/s) and time; click for time
+  to first token, thinking time, tokens in and out and tool calls. Token counts come from the
+  model server (estimated, and marked so, when it doesn't report them).
 - **Details panel** for each chat, hidden until you open it (the panel button at the top
   right): what memory learned in the chat and which facts it recalled from earlier ones (each
   with Forget), the thought process of reasoning models step by step with the tools used, and
@@ -69,7 +72,7 @@ call, and it can act on those apps through their APIs.
   (no setup; Brave or your own SearXNG optional) and read pages, citing its sources.
   Weather questions use [Open-Meteo](https://open-meteo.com) directly (free, no key).
 - **Agent mode**: describe a feature and Amy works on it in a workspace (an empty folder
-  or a cloned git repo). It reads code, edits files and runs tests and builds, asking your
+  or a cloned git repo; without one picked she uses a default **scratch** folder). It reads code, edits files and runs tests and builds, asking your
   approval before each change or command.
 - **Image and video generation**: FLUX.2 klein, SDXL, Z-Image Turbo, SD 1.5, any diffusers
   model from Hugging Face; Wan 2.1 and LTX-Video for clips (rendered as background jobs).

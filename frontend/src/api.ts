@@ -555,7 +555,21 @@ export type StoredMessage = {
     name?: string;
     ok?: boolean;
     attachments?: Attachment[];
+    stats?: ReplyStats;
   } | null;
+};
+
+/** Quick details of one reply (token counts are estimates when `estimated`). */
+export type ReplyStats = {
+  model: string;
+  ttft_ms: number | null;
+  duration_ms: number | null;
+  thinking_ms: number | null;
+  output_tokens: number;
+  input_tokens: number;
+  tokens_per_sec: number | null;
+  estimated: boolean;
+  tool_calls?: number;
 };
 
 export type ConversationDetail = Conversation & { messages: StoredMessage[] };
@@ -585,6 +599,7 @@ export type AgentEvent =
   | { type: "tool_result"; id: string; ok: boolean; output: string; attachments?: Attachment[] }
   | { type: "notice"; message: string }
   | { type: "answer_done" }
+  | ({ type: "stats" } & ReplyStats)
   | { type: "memory"; action: MemoryAction; text: string; id?: string }
   | ({ type: "subagent" } & SubAgent)
   | { type: "error"; message: string }

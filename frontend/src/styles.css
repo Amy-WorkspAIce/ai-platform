@@ -648,3 +648,11 @@ details.rule summary { cursor: pointer; }
 .connector-tools { margin: 0.25rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.2rem; }
 .connector-form { display: flex; flex-direction: column; gap: 0.5rem; }
 .tag.warn { color: var(--error); }
+
+.reply-details { position: relative; display: inline-flex; }
+.reply-details > button { font-variant-numeric: tabular-nums; opacity: .75; }
+.reply-details > button:hover { opacity: 1; }
+.reply-details-card { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 20; display: grid; grid-template-columns: auto auto; gap: 4px 16px; margin: 0; padding: 10px 14px; min-width: 260px; background: var(--night-100, #1a1426); border: 1px solid var(--line, rgba(255,255,255,.12)); font-size: 12px; white-space: nowrap; }
+.reply-details-card dt { color: var(--muted, #998fb0); }
+.reply-details-card dd { margin: 0; font-variant-numeric: tabular-nums; }
+.reply-details-card .full { grid-column: 1 / -1; white-space: normal; }
