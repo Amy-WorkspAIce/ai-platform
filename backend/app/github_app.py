@@ -21,6 +21,8 @@ NAME = "GitHub"
 REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MAX_TEXT = 12_000
+# Words in a message that load the GitHub tools (besides "GitHub" itself).
+ALIASES = ("repo", "repository", "repositories", "pull request", "pr", "commit", "ci run")
 
 STR = {"type": "string"}
 INT = {"type": "integer"}
@@ -345,3 +347,15 @@ def github_tools(token: Callable[[], str | None], client: httpx.AsyncClient) -> 
         Tool(p + "ci_runs", "GitHub: recent GitHub Actions runs (CI status) for a repo or branch.",
              _obj(["repo"], repo=repo, branch=STR, limit=limit), ci_runs, summary_arg="repo"),
     ]  # fmt: skip
+
+
+def agent_note(login: str | None) -> str:
+    """Agent mode: tell the model git and gh are already signed in, so it doesn't guess that
+    access is the problem (or ask for the token)."""
+    who = f" as {login}" if login else ""
+    return (
+        f"GitHub: you're signed in{who}. `git clone`, `git pull` and `git push` over "
+        "https://github.com/... and the `gh` CLI work as they are, private repositories "
+        "included; the token is already set, so never ask for it or print it. If GitHub "
+        "refuses, quote the exact error instead of guessing why."
+    )

@@ -51,4 +51,7 @@ then offers 11 tools (`github_*`): list repos, search issues/PRs/repos, read an 
 (with comments, changed files and optionally the diff), read files and folders, recent
 commits and GitHub Actions runs, and (asking first) create issues, comment, and update or
 close issues and PRs. Like other apps it loads on demand. Agent mode's git uses the same
-token. A fine-grained token limited to the repos you want is best.
+token: the agent's instructions say git and the `gh` CLI (installed in the image) are already
+signed in, private repos included. Words like "repo", "pull request" or "PR" in a message
+load the GitHub tools as well as "GitHub" itself. A fine-grained token limited to the repos
+you want is best.

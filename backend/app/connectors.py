@@ -103,7 +103,11 @@ class Connectors:
             tools = github_app.github_tools(lambda: us.github().token, self.http)
             apps.append(
                 ChatApp(
-                    github_app.ID, github_app.NAME, github_app.instructions(auth.username), tools
+                    github_app.ID,
+                    github_app.NAME,
+                    github_app.instructions(auth.username),
+                    tools,
+                    aliases=github_app.ALIASES,
                 )
             )
         return apps
@@ -155,6 +159,8 @@ class ChatApp:
     instructions: str
     tools: list[Tool]
     open: bool = False
+    # Other words that mean this app in a message ("repo", "pull request" for GitHub).
+    aliases: tuple[str, ...] = ()
 
     @property
     def prefix(self) -> str:
@@ -167,6 +173,7 @@ class ChatApp:
         """Whether a message names the app ("Tasks", "my tasks", "the docs")."""
         stems = {self.id.lower(), self.name.lower()}
         stems |= {w[:-1] for w in stems if w.endswith("s") and len(w) > 3}
+        stems |= {a.lower() for a in self.aliases}
         text = text.lower()
         return any(re.search(rf"\b{re.escape(w)}s?\b", text) for w in stems if w)
 

@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import connectors, context, memory, routing
+from app import connectors, context, github_app, memory, routing
 from app import rules as rulesets
 from app.agent import ModelError, history_with_ids, run_agent
 from app.db import Database
@@ -149,6 +149,7 @@ def system_prompt(
     memory_on: bool = False,
     rules: str | None = None,
     apps: str | None = None,
+    github: str | None = None,
 ) -> str:
     parts = [BASE_PROMPT.format(today=f"{date.today():%A, %B %d, %Y}")]
     if req.mode == "agent" and ws is not None:
@@ -156,6 +157,8 @@ def system_prompt(
         if len(listing) > 2000:
             listing = listing[:2000] + "\n..."
         parts.append(AGENT_PROMPT.format(name=req.workspace, listing=listing))
+        if ws.github_token:
+            parts.append(github_app.agent_note(github))
     web = req.web if web is None else web
     parts.append(WEB_PROMPT if web else NO_WEB_PROMPT)
     if creative:
@@ -276,6 +279,7 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         memory_on=us.memory_enabled and us.memory_auto,
         rules=rulesets.prompt(rules, project),
         apps=connectors.prompt(apps),
+        github=us.github().username,
     )
     # What the user said earlier in this chat, so "remember that" can refer back to it.
     earlier = [m["content"] for m in history if m.get("role") == "user" and m.get("content")]

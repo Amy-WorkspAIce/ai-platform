@@ -121,3 +121,23 @@ def test_settings_token_and_chat_offer(client, monkeypatch):  # noqa: F811
     client.put("/api/settings/github/enabled", headers=AUTH, json={"enabled": False})
     assert all(a.id != "github" for a in asyncio.run(client.app.state.connectors.for_chat()))
     assert client.delete("/api/settings/github", headers=AUTH).json()["token_set"] is False
+
+
+def test_repo_words_load_the_github_tools():
+    from app.connectors import ChatApp
+
+    gh = ChatApp("github", "GitHub", "", [], aliases=github_app.ALIASES)
+    for text in ("clone the tavern repo", "any open pull requests?", "check my repositories",
+                 "what's on GitHub", "review PR 12"):  # fmt: skip
+        assert gh.mentioned_in(text), text
+    assert not gh.mentioned_in("add a task for the report")
+
+
+def test_agent_mode_is_told_git_is_signed_in(tmp_path):
+    from app.api.agent import AgentChatRequest, system_prompt
+    from app.tools.workspace import Workspace
+
+    req = AgentChatRequest(model="m", message="hi", mode="agent", workspace="w")
+    signed_in = system_prompt(req, Workspace(tmp_path, github_token="t"), github="alex")
+    assert "signed in as alex" in signed_in and "private repositories" in signed_in
+    assert "signed in" not in system_prompt(req, Workspace(tmp_path))
