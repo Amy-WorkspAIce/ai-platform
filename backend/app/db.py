@@ -275,6 +275,73 @@ class Database:
             db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, conv_id))
         return msg | {"meta": meta}
 
+    def _turn_rows(self, db, conv_id: str) -> tuple[list[sqlite3.Row], list[int]]:
+        """A chat's messages in order, and the positions of its user messages."""
+        rows = db.execute(
+            "SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at, rowid",
+            (conv_id,),
+        ).fetchall()
+        return rows, [i for i, r in enumerate(rows) if r["role"] == "user"]
+
+    def rewind(self, conv_id: str, user_index: int) -> dict | None:
+        """Delete the chat's ``user_index``-th user message (from 0) and everything after it,
+        e.g. to send it again. Returns the deleted user message, or None if there's no such
+        message. A summary that covered deleted messages is dropped (it's rebuilt if needed)."""
+        with self.connect() as db:
+            rows, users = self._turn_rows(db, conv_id)
+            if not 0 <= user_index < len(users):
+                return None
+            gone = rows[users[user_index] :]
+            ids = [r["id"] for r in gone]
+            db.executemany("DELETE FROM messages WHERE id = ?", [(i,) for i in ids])
+            conv = db.execute(
+                "SELECT summary_upto FROM conversations WHERE id = ?", (conv_id,)
+            ).fetchone()
+            if conv and conv["summary_upto"] in ids:
+                db.execute(
+                    "UPDATE conversations SET summary = NULL, summary_upto = NULL WHERE id = ?",
+                    (conv_id,),
+                )
+            db.execute(
+                "UPDATE conversations SET updated_at = ? WHERE id = ?", (time.time(), conv_id)
+            )
+        return _msg(gone[0])
+
+    def fork(self, conv_id: str, user_index: int) -> dict | None:
+        """A new chat with this one's messages up to the end of the ``user_index``-th user
+        message's turn (its replies and tool steps included), in the same folder, with the
+        same model and settings. Returns the new conversation, or None."""
+        with self.connect() as db:
+            src = db.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
+            rows, users = self._turn_rows(db, conv_id) if src else ([], [])
+            if not 0 <= user_index < len(users):
+                return None
+            end = users[user_index + 1] if user_index + 1 < len(users) else len(rows)
+            copied = rows[:end]
+            now = time.time()
+            new = new_id()
+            title = src["title"] if len(src["title"]) <= 190 else src["title"][:190]
+            db.execute(
+                "INSERT INTO conversations (id, title, model, created_at, updated_at, settings, "
+                "folder_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (new, f"{title} (copy)", src["model"], now, now, src["settings"], src["folder_id"]),
+            )
+            mapping: dict[str, str] = {}
+            for r in copied:
+                mapping[r["id"]] = new_id()
+                db.execute(
+                    "INSERT INTO messages (id, conversation_id, role, content, reasoning, model, "
+                    "created_at, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (mapping[r["id"]], new, r["role"], r["content"], r["reasoning"], r["model"],
+                     r["created_at"], r["meta"]),
+                )  # fmt: skip
+            if src["summary_upto"] in mapping:
+                db.execute(
+                    "UPDATE conversations SET summary = ?, summary_upto = ? WHERE id = ?",
+                    (src["summary"], mapping[src["summary_upto"]], new),
+                )
+        return self.get_conversation(new)
+
     # ---- images ----
 
     def add_image(self, image_id: str, model: str, prompt: str, params: dict) -> dict:

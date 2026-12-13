@@ -656,3 +656,11 @@ details.rule summary { cursor: pointer; }
 .reply-details-card dt { color: var(--muted, #998fb0); }
 .reply-details-card dd { margin: 0; font-variant-numeric: tabular-nums; }
 .reply-details-card .full { grid-column: 1 / -1; white-space: normal; }
+
+/* A user message with its Resend / New chat from here link (shown on hover, always on touch). */
+.user-turn { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 0.15rem; max-width: 85%; }
+.user-turn .msg.user { align-self: auto; max-width: 100%; }
+.user-actions { opacity: 0; transition: opacity 0.15s; }
+.user-turn:hover .user-actions, .user-turn:focus-within .user-actions { opacity: 1; }
+.user-turn.latest .user-actions { opacity: 0.75; }
+@media (hover: none) { .user-actions { opacity: 1; } }

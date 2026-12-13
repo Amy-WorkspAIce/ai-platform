@@ -167,6 +167,10 @@ export function App() {
               setChat((c) => ({ ...c, id }));
               void refreshConversations();
             }}
+            onOpenChat={(id) => {
+              openChat(id);
+              void refreshConversations();
+            }}
             onBrowseModels={() => go("models")}
             onOpenRules={openRules}
           />

@@ -73,6 +73,12 @@ export class Api {
   // ---- conversations ----
   conversations = () => this.request<Conversation[]>("/api/conversations");
   conversation = (id: string) => this.request<ConversationDetail>(`/api/conversations/${id}`);
+  /** Remove a user message (counted from 0 among the chat's user messages) and everything after it. */
+  rewindChat = (id: string, userIndex: number) =>
+    this.request<{ message: string }>(`/api/conversations/${id}/rewind`, { method: "POST", body: JSON.stringify({ user_index: userIndex }) });
+  /** A new chat with this one up to (and including the replies to) a user message. */
+  forkChat = (id: string, userIndex: number) =>
+    this.request<ConversationDetail>(`/api/conversations/${id}/fork`, { method: "POST", body: JSON.stringify({ user_index: userIndex }) });
   conversationDetails = (id: string) => this.request<ChatDetails>(`/api/conversations/${id}/details`);
   createConversation = (title: string, model: string) =>
     this.request<Conversation>("/api/conversations", {

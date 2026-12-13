@@ -32,6 +32,8 @@ type Props = {
   sttModel?: string;
   ttsModel?: string;
   onSaved: (id: string) => void;
+  /** Switch to another chat (e.g. one made with "New chat from here"). */
+  onOpenChat?: (id: string) => void;
   onBrowseModels: () => void;
   onOpenRules?: (scope: string) => void;
 };
@@ -187,6 +189,7 @@ export function ChatView({
   sttModel,
   ttsModel,
   onSaved,
+  onOpenChat,
   onBrowseModels,
   onOpenRules,
 }: Props) {
@@ -449,8 +452,41 @@ export function ChatView({
     const notes = pendingImages.map((p) => `[Attached image: image_id=${p.id} (${p.name.replace(/[()\]]/g, "")})]`);
     const text = [typed || "Here's an image.", ...notes].join("\n\n");
     setPendingImages([]);
-    setItems((prev) => [...prev, { kind: "user", content: text }]);
     setInput("");
+    await sendText(text);
+  }
+
+  /** Resend: the latest message again (its reply, if any, is removed first). */
+  async function resend(userIndex: number) {
+    if (busy || !model) return;
+    const users = items.filter((i) => i.kind === "user");
+    const target = users[userIndex];
+    if (!target || target.kind !== "user") return;
+    setError("");
+    try {
+      if (convId.current) await api.rewindChat(convId.current, userIndex);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    const at = items.indexOf(target);
+    setItems((prev) => prev.slice(0, at));
+    await sendText(target.content);
+  }
+
+  /** New chat from here: a copy of this chat up to the end of that message's turn. */
+  async function forkFrom(userIndex: number) {
+    if (!convId.current) return;
+    try {
+      const made = await api.forkChat(convId.current, userIndex);
+      onOpenChat?.(made.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function sendText(text: string) {
+    setItems((prev) => [...prev, { kind: "user", content: text }]);
     setBusy(true);
     setError("");
     abort.current = new AbortController();
@@ -673,7 +709,16 @@ export function ChatView({
           <div className="messages">
             {items.map((item, i) =>
               item.kind === "user" ? (
-                <UserMessage key={i} api={api} content={item.content} />
+                <UserMessage
+                  key={i}
+                  api={api}
+                  content={item.content}
+                  last={turnOf[i] === turnIndex}
+                  busy={busy}
+                  saved={!!convId.current}
+                  onResend={() => void resend(turnOf[i])}
+                  onFork={() => void forkFrom(turnOf[i])}
+                />
               ) : item.kind === "notice" ? (
                 <p key={i} className={`notice muted small ${item.memory ? "memory-note" : ""}`}>
                   {item.memory ? (
@@ -813,19 +858,51 @@ function AssistantMessage({
   );
 }
 
-function UserMessage({ api, content }: { api: Api; content: string }) {
+function UserMessage({
+  api,
+  content,
+  last,
+  busy,
+  saved,
+  onResend,
+  onFork,
+}: {
+  api: Api;
+  content: string;
+  /** The latest message: it can be sent again. Earlier ones can start a new chat. */
+  last: boolean;
+  busy: boolean;
+  saved: boolean;
+  onResend: () => void;
+  onFork: () => void;
+}) {
   const ids = attachedIds(content);
   const text = content.replace(ATTACHED, "").trim();
   return (
-    <div className="msg user">
-      {ids.length > 0 && (
-        <div className="user-attachments">
-          {ids.map((id) => (
-            <ImageView key={id} api={api} id={id} alt="Attached image" />
-          ))}
+    <div className={`user-turn${last ? " latest" : ""}`}>
+      <div className="msg user">
+        {ids.length > 0 && (
+          <div className="user-attachments">
+            {ids.map((id) => (
+              <ImageView key={id} api={api} id={id} alt="Attached image" />
+            ))}
+          </div>
+        )}
+        {text}
+      </div>
+      {!busy && (last || saved) && (
+        <div className="user-actions">
+          {last ? (
+            <button className="link small" onClick={onResend} title="Send this message again (its reply, if any, is replaced)">
+              Resend
+            </button>
+          ) : (
+            <button className="link small" onClick={onFork} title="Open a copy of this chat up to here, to take it another way">
+              New chat from here
+            </button>
+          )}
         </div>
       )}
-      {text}
     </div>
   );
 }

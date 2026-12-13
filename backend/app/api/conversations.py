@@ -92,6 +92,34 @@ def add_message(conv_id: str, body: MessageCreate, db: Database = Depends(get_db
     return msg
 
 
+class TurnRef(BaseModel):
+    # Which of the chat's user messages, counting from 0 (the UI knows positions, not ids).
+    user_index: int = Field(ge=0)
+
+
+@router.post("/{conv_id}/rewind")
+def rewind(conv_id: str, body: TurnRef, db: Database = Depends(get_db)) -> dict:
+    """Remove a user message and everything after it (to send it again: Resend). Returns
+    the removed message's text."""
+    if db.get_conversation(conv_id) is None:
+        raise HTTPException(404, "Conversation not found")
+    removed = db.rewind(conv_id, body.user_index)
+    if removed is None:
+        raise HTTPException(404, "No such message in this chat")
+    return {"message": removed["content"]}
+
+
+@router.post("/{conv_id}/fork", status_code=201)
+def fork(conv_id: str, body: TurnRef, db: Database = Depends(get_db)) -> dict:
+    """A new chat with this one up to (and including the replies to) a user message."""
+    if db.get_conversation(conv_id) is None:
+        raise HTTPException(404, "Conversation not found")
+    conv = db.fork(conv_id, body.user_index)
+    if conv is None:
+        raise HTTPException(404, "No such message in this chat")
+    return conv
+
+
 # ---- folders ----
 
 folders = APIRouter(prefix="/api/folders", dependencies=[Depends(require_api_key)])
