@@ -1,6 +1,6 @@
 [project]
 name = "amy-ai-platform"
-version = "0.19.1"
+version = "0.20.0"
 description = "Self-hosted AI platform: model hosting, OpenAI-compatible API, and connectors for the Amy WorkspAIce suite."
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.11"
@@ -14,6 +14,7 @@ dependencies = [
     "pypdf>=5.0",
     # Makes venvs with another Python for speech engines that need one.
     "uv>=0.5",
+    "amy-common @ https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.2.1.tar.gz",
 ]
 
 [project.optional-dependencies]
@@ -25,6 +26,9 @@ dev = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true  # amy-common is pinned to a GitHub release
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]

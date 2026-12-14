@@ -5,13 +5,14 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
+from amy_common.backup import apply_pending_restore, backup_router
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__, hardware
+from app import __version__, backup_export, hardware
 from app.agent import RunRegistry
 from app.api import (
     access,
@@ -72,6 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.engines.stop_all()
         await app.state.http.aclose()
 
+    # A restore staged by POST /api/backup/restore is swapped in before the data opens.
+    apply_pending_restore(settings.data_dir, exclude=backup_export.EXCLUDE)
     app = FastAPI(title="Amy AI Platform", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.api_key = load_or_create_api_key(settings)
@@ -107,6 +110,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_headers=["*"],
         )
 
+    app.include_router(
+        backup_router(settings.data_dir, "ai-platform", __version__,
+                      exporter=backup_export.exporter(app.state.db), exclude=backup_export.EXCLUDE)
+    )  # fmt: skip
     app.include_router(system.public)
     app.include_router(system.router)
     app.include_router(models.router)
