@@ -116,4 +116,3 @@ token. On some GPUs, the first run compiles CUDA kernels, which can take minutes
 it during install means users don't wait on their first message. The status shows
 "Optimizing for your GPU (first run only)" while this happens.
 
-Planned: provider CRUD, API key management.
