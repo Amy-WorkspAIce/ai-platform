@@ -169,11 +169,41 @@ export class Api {
       }
     }
   }
-  approve = (runId: string, callId: string, approve: boolean, always = false) =>
+  approve = (
+    runId: string,
+    callId: string,
+    approve: boolean,
+    always = false,
+    rule?: { index: number; scope: "workspace" | "global" },
+  ) =>
     this.request<{ ok: boolean }>(`/api/agent/runs/${runId}/approve`, {
       method: "POST",
-      body: JSON.stringify({ call_id: callId, approve, always }),
+      body: JSON.stringify({ call_id: callId, approve, always, rule: rule?.index ?? null, scope: rule?.scope ?? "workspace" }),
     });
+  approvalRules = () => this.request<ApprovalRule[]>("/api/approval-rules");
+  deleteApprovalRule = (id: string) => this.request<void>(`/api/approval-rules/${id}`, { method: "DELETE" });
+  apiKeys = () => this.request<ApiKeyList>("/api/keys");
+  createApiKey = (name: string, scope: ApiKeyScope) =>
+    this.request<{ key: string; record: ApiKeyInfo }>("/api/keys", {
+      method: "POST",
+      body: JSON.stringify({ name, scope }),
+    });
+  revokeApiKey = (id: string) => this.request<void>(`/api/keys/${id}`, { method: "DELETE" });
+  providers = () => this.request<ProviderInfo[]>("/api/providers");
+  addProvider = (body: { name: string; base_url: string; api_key?: string; skip_test?: boolean }) =>
+    this.request<{ providers: ProviderInfo[]; test: ProviderTest | null }>("/api/providers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  updateProvider = (name: string, body: { base_url?: string; api_key?: string; clear_key?: boolean; enabled?: boolean }) =>
+    this.request<ProviderInfo[]>(`/api/providers/${encodeURIComponent(name)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  removeProvider = (name: string) =>
+    this.request<void>(`/api/providers/${encodeURIComponent(name)}`, { method: "DELETE" });
+  testProvider = (name: string) =>
+    this.request<ProviderTest>(`/api/providers/${encodeURIComponent(name)}/test`, { method: "POST" });
   workspaces = () => this.request<WorkspaceInfo[]>("/api/workspaces");
   createWorkspace = (name: string, git_url?: string) =>
     this.request<{ name: string }>("/api/workspaces", {
@@ -634,6 +664,10 @@ export type AgentEvent =
       arguments: Record<string, unknown> | string;
       summary: string;
       needs_approval: boolean;
+      offers?: ApprovalOffer[];
+      risks?: string[];
+      workspace?: string | null;
+      allowed_by?: string | null;
     }
   | { type: "tool_result"; id: string; ok: boolean; output: string; attachments?: Attachment[] }
   | { type: "notice"; message: string }
@@ -643,6 +677,38 @@ export type AgentEvent =
   | ({ type: "subagent" } & SubAgent)
   | { type: "error"; message: string }
   | { type: "done" };
+
+/** A rule the approval card offers ("Always allow `git clone`"). */
+export type ApprovalOffer = { label: string; kind: "command" | "file" | "tool"; workspace_only: boolean };
+
+export type ApprovalRule = {
+  id: string;
+  kind: "command" | "file" | "tool";
+  label: string;
+  scope: string;
+  created_at: number;
+};
+
+export type ApiKeyScope = "full" | "openai";
+export type ApiKeyInfo = {
+  id: string;
+  name: string;
+  scope: ApiKeyScope;
+  hint: string;
+  created_at: number;
+  last_used_at: number | null;
+};
+export type ApiKeyList = { main: { source: "env" | "file" }; keys: ApiKeyInfo[]; you: string | null };
+
+export type ProviderInfo = {
+  name: string;
+  kind: string;
+  base_url: string;
+  key_set: boolean;
+  enabled: boolean;
+  source: "ollama" | "env" | "settings";
+};
+export type ProviderTest = { ok: boolean; error?: string; models?: number; sample?: string[] };
 
 export type MemoryAction = "remembered" | "updated" | "removed" | "failed" | "recalled";
 

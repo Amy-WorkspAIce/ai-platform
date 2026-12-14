@@ -7,7 +7,7 @@ All settings are environment variables. None are required.
 | `AMY_API_KEY` | *(auto)* | API key for `/v1` and `/api`. If unset, one is generated on first start, saved to `/data/secrets/api_key`, and printed to the logs. |
 | `AMY_OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama server. The default is the bundled one. Set to empty to disable the Ollama provider. |
 | `AMY_BUNDLED_OLLAMA` | `true` (full image) / `false` (slim) | Start the Ollama engine inside the container. |
-| `AMY_PROVIDERS` | `[]` | Extra OpenAI-compatible providers, as a JSON list of `{"name", "base_url", "api_key"?}`. `base_url` is the API root (usually ends in `/v1`). |
+| `AMY_PROVIDERS` | `[]` | Extra OpenAI-compatible providers, as a JSON list of `{"name", "base_url", "api_key"?}`. `base_url` is the API root (usually ends in `/v1`). Providers can also be added in **Settings → Providers** (stored in `/data/secrets/providers.json`); ones set here show there read-only. |
 | `AMY_CORS_ORIGINS` | *(none)* | Comma-separated browser origins allowed to call the API (for other apps' frontends). |
 | `AMY_GPU_VRAM_GB` | *(detected)* | Override detected GPU memory for model recommendations. Useful when Ollama runs on another machine (slim image) or the GPU isn't NVIDIA. |
 | `AMY_ENGINE_IDLE_MINUTES` | `10` | Stop idle image/audio engine workers after this long, returning their RAM and VRAM to language models. |
@@ -52,4 +52,12 @@ AMY_OLLAMA_URL=http://host.docker.internal:11434
 
 ## Rotating the API key
 
-Set `AMY_API_KEY` to a new value, or delete `/data/secrets/api_key` and restart.
+Set `AMY_API_KEY` to a new value, or delete `/data/secrets/api_key` and restart. The hub hands
+this main key to the other apps, so update it there too.
+
+## More API keys
+
+Give other tools (a coding assistant, Open WebUI, a script) their own key in **Settings → API
+keys**: each has a name, is shown once, and can be revoked without touching the main key. A key
+can be limited to the OpenAI-compatible API (`/v1`), so it can use models but not change
+settings or read chats. Only a hash is stored (`/data/secrets/api_keys.json`).

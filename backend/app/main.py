@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__, hardware
 from app.agent import RunRegistry
 from app.api import (
+    access,
     agent,
     connectors,
     conversations,
@@ -25,6 +26,8 @@ from app.api import (
     system,
 )
 from app.api import settings as settings_api
+from app.api_keys import ApiKeys
+from app.approvals import ApprovalRules
 from app.catalog.live import LiveCatalog
 from app.config import Settings, get_settings
 from app.connectors import Connectors
@@ -73,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.api_key = load_or_create_api_key(settings)
     app.state.providers = ProviderRegistry.from_settings(settings)
+    app.state.api_keys = ApiKeys(settings.data_dir)
     app.state.ollama_admin = None
     app.state.jobs = JobRegistry()
     app.state.video_jobs = {}
@@ -82,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.agent_runs = RunRegistry()
     app.state.db = Database(settings.data_dir / "amy.db")
+    app.state.approval_rules = ApprovalRules(app.state.db)
     app.state.connectors = Connectors(app.state)
     app.state.engines = EngineManager(
         settings.data_dir,
@@ -111,6 +116,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(agent.router)
     app.include_router(rules.router)
     app.include_router(connectors.router)
+    app.include_router(access.keys)
+    app.include_router(access.providers)
     app.include_router(settings_api.router)
     app.include_router(media.api)
     app.include_router(media.v1)

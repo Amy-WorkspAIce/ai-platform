@@ -139,6 +139,8 @@ class Connectors:
             run,
             mutating=bool(mutating),
             summary_arg=_summary_arg(schema),
+            # Only destructive app tools ask for approval at all; never "always allow" them.
+            destructive=bool(mutating),
         )
 
 

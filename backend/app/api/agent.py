@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -110,6 +110,9 @@ class ApprovalRequest(BaseModel):
     call_id: str
     approve: bool
     always: bool = False
+    # Approve and save one of the rules the card offered (its index), here or everywhere.
+    rule: int | None = None
+    scope: Literal["workspace", "global"] = "workspace"
 
 
 class WorkspaceCreate(BaseModel):
@@ -290,7 +293,11 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     budget = window - context.RESERVE_FOR_REPLY - fixed - context.estimate_tokens(req.message)
     context.trim_tool_results(history)
 
-    run = state.agent_runs.create(auto_approve=req.auto_approve)
+    run = state.agent_runs.create(
+        auto_approve=req.auto_approve,
+        workspace=req.workspace if req.mode == "agent" else None,
+        approvals=state.approval_rules,
+    )
     tracker.emit = run.emit
     replies: list[str] = []
 
@@ -417,9 +424,28 @@ async def approve(request: Request, run_id: str, body: ApprovalRequest) -> dict:
     run = request.app.state.agent_runs.get(run_id)
     if run is None:
         raise HTTPException(404, "Run not found (it may have finished)")
-    if not run.resolve(body.call_id, body.approve, body.always):
+    try:
+        ok = run.resolve(body.call_id, body.approve, body.always, body.rule, body.scope)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not ok:
         raise HTTPException(409, "Nothing is waiting for approval with that id")
     return {"ok": True, "auto_approve": run.auto_approve}
+
+
+# ---- "always allow" rules ----
+
+
+@router.get("/approval-rules")
+async def list_approval_rules(request: Request) -> list[dict]:
+    return request.app.state.approval_rules.all()
+
+
+@router.delete("/approval-rules/{rule_id}", status_code=204)
+async def delete_approval_rule(request: Request, rule_id: str) -> Response:
+    if not request.app.state.approval_rules.delete(rule_id):
+        raise HTTPException(404, "No such rule")
+    return Response(status_code=204)
 
 
 def sse(event: dict) -> str:

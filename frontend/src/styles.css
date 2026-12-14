@@ -679,3 +679,31 @@ details.rule summary { cursor: pointer; }
 .brand-custom { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .brand-logo.custom { display: block; max-height: 28px; max-width: 180px; object-fit: contain; }
 .brand-name { font: var(--type-h2); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- approvals: full command, where it runs, "always allow" rules ---- */
+.tool-where { padding: 0 0.75rem 0.4rem; }
+.tool-where p { margin: 0.3rem 0 0; }
+.tool-command {
+  margin: 0; padding: 0.5rem 0.75rem; background: var(--surface-2); border-radius: var(--radius-sm);
+  border-left: 3px solid var(--warn); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.82rem;
+  max-height: 16rem; overflow: auto;
+}
+.tool-risks { margin: 0 0.75rem 0.5rem; padding-left: 1.2rem; color: var(--warn); }
+.tool-allowed { margin-left: auto; font-size: 0.78rem; white-space: nowrap; }
+.tool-rule-note { margin: 0 0.75rem 0.5rem; }
+.tool-rules { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding: 0 0.75rem 0.7rem; }
+.tool-rules p { margin: 0.2rem 0 0; }
+.tool-rule { text-align: left; white-space: normal; }
+.tool-rule-scope { display: flex; gap: 1rem; flex-wrap: wrap; }
+.allow-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.allow-list li { display: flex; align-items: center; gap: 0.6rem; justify-content: space-between; flex-wrap: wrap; }
+.key-reveal { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.key-reveal code { overflow-wrap: anywhere; padding: 0.35rem 0.5rem; background: var(--surface-2); border-radius: var(--radius-sm); }
+.inline-form { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.inline-form input[type="text"], .inline-form input[type="url"], .inline-form input[type="password"] { flex: 1 1 12rem; min-width: 0; }
+.provider-row { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.provider-row .provider-url { overflow-wrap: anywhere; }
+.notice-box { border: 1px solid var(--warn); border-radius: var(--radius-sm); padding: 0.5rem 0.75rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.notice-box p { margin: 0; }
+.provider-form { display: flex; flex-direction: column; gap: 0.5rem; }
+.ok { color: var(--ok); }

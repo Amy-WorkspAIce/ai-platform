@@ -125,6 +125,17 @@ CREATE TABLE IF NOT EXISTS connectors (
     source TEXT NOT NULL DEFAULT 'user',
     created_at REAL NOT NULL
 );
+-- "Always allow" rules for agent actions (app.approvals).
+CREATE TABLE IF NOT EXISTS approval_rules (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,  -- command, file or tool
+    tool TEXT NOT NULL,
+    program TEXT,
+    subcommand TEXT,
+    path_prefix TEXT,
+    scope TEXT NOT NULL DEFAULT 'global',  -- global or workspace:<name>
+    created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS rule_exclusions (
     scope TEXT NOT NULL,
     rule_id TEXT NOT NULL REFERENCES rules(id) ON DELETE CASCADE,

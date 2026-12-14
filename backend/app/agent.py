@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from app.approvals import COMMAND_TOOLS, ApprovalRules, Offer, risks
 from app.context import estimate_tokens, fit
 from app.providers import Provider
 from app.tools import Toolset
@@ -49,6 +50,11 @@ class AgentRun:
     auto_approve: bool = False
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     _pending: dict[str, asyncio.Future] = field(default_factory=dict)
+    # "Always allow" rules: where the run works, the saved rules, and what each waiting call
+    # was offered (approving with a rule picks one of these, so the client can't invent one).
+    workspace: str | None = None
+    approvals: ApprovalRules | None = None
+    offers: dict[str, list[Offer]] = field(default_factory=dict)
 
     async def emit(self, event: dict) -> None:
         await self.queue.put(event)
@@ -65,12 +71,32 @@ class AgentRun:
         finally:
             self._pending.pop(call_id, None)
 
-    def resolve(self, call_id: str, approve: bool, always: bool = False) -> bool:
-        if always and approve:
-            self.auto_approve = True
+    def resolve(
+        self,
+        call_id: str,
+        approve: bool,
+        always: bool = False,
+        rule: int | None = None,
+        scope: str = "workspace",
+    ) -> bool:
         fut = self._pending.get(call_id)
         if fut is None or fut.done():
             return False
+        if approve and rule is not None:
+            offers = self.offers.get(call_id) or []
+            if self.approvals is None or not 0 <= rule < len(offers):
+                raise ValueError("That rule wasn't offered for this action.")
+            offer = offers[rule]
+            if scope == "workspace" or offer.workspace_only:
+                if not self.workspace:
+                    raise ValueError("This chat has no workspace; choose 'everywhere'.")
+                where = f"workspace:{self.workspace}"
+            else:
+                where = "global"
+            self.approvals.add(offer, where)
+        if always and approve:
+            self.auto_approve = True
+        self.offers.pop(call_id, None)
         fut.set_result(approve)
         return True
 
@@ -79,8 +105,13 @@ class RunRegistry:
     def __init__(self) -> None:
         self.runs: dict[str, AgentRun] = {}
 
-    def create(self, auto_approve: bool) -> AgentRun:
-        run = AgentRun(auto_approve=auto_approve)
+    def create(
+        self,
+        auto_approve: bool,
+        workspace: str | None = None,
+        approvals: ApprovalRules | None = None,
+    ) -> AgentRun:
+        run = AgentRun(auto_approve=auto_approve, workspace=workspace, approvals=approvals)
         self.runs[run.id] = run
         return run
 
@@ -369,6 +400,19 @@ async def _run_tool(run: AgentRun, toolset: Toolset, call: dict) -> dict:
         args = None
         error = f"Invalid JSON arguments: {exc}. Call the tool again with valid JSON."
     needs_approval = bool(tool and tool.mutating and not run.auto_approve)
+    allowed_by: str | None = None
+    offers: list[Offer] = []
+    warnings: list[str] = []
+    if needs_approval and tool and args is not None and run.approvals is not None:
+        allowed_by = run.approvals.allowed_by(call["name"], args, run.workspace, tool.destructive)
+        if allowed_by:
+            needs_approval = False
+        else:
+            title = call["name"].replace("_", " ")
+            offers = run.approvals.offers(call["name"], args, tool.destructive, title)
+            run.offers[call["id"]] = offers
+            if call["name"] in COMMAND_TOOLS:
+                warnings = risks(str(args.get("command", "")))
     await run.emit(
         {
             "type": "tool_call",
@@ -379,6 +423,11 @@ async def _run_tool(run: AgentRun, toolset: Toolset, call: dict) -> dict:
             if tool and tool.summary_arg
             else "",
             "needs_approval": needs_approval and args is not None,
+            # Approval card: rules it can offer, why some pieces can't be ruled, where it runs.
+            "offers": [o.public() for o in offers],
+            "risks": warnings,
+            "workspace": run.workspace,
+            "allowed_by": allowed_by,
         }
     )
     if tool is None:

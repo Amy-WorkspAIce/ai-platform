@@ -1,4 +1,5 @@
 import { ConnectedApps } from "./ConnectedApps";
+import { ApiKeys, Providers } from "./AccessSettings";
 import { useEffect, useState } from "react";
 import { Api, getPref, setPref, type AppSettings } from "../api";
 import { SuiteThemeNote, useSuiteTheme } from "../suite/theme";
@@ -41,6 +42,8 @@ export function SettingsView({ api, onChanged, onSignOut, onOpenVoices }: Props)
           onChanged?.();
         }}
       />
+
+      <Providers api={api} onChanged={onChanged} />
 
       <DefaultModels
         api={api}
@@ -98,19 +101,7 @@ export function SettingsView({ api, onChanged, onSignOut, onOpenVoices }: Props)
 
       <Appearance />
 
-      <section className="card setting">
-        <h2>API key</h2>
-        <p className="muted small">
-          This browser remembers the API key you signed in with. Other apps and scripts use the same key to call the API
-          (see <code>/data/secrets/api_key</code>). If you change the key on the server (<code>AMY_API_KEY</code>), sign
-          out here and sign in with the new one.
-        </p>
-        <div>
-          <button className="secondary" onClick={onSignOut}>
-            Sign out of this browser
-          </button>
-        </div>
-      </section>
+      <ApiKeys api={api} onSignOut={onSignOut} />
 
       <section className="card setting">
         <h2>About</h2>

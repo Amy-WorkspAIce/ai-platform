@@ -179,7 +179,7 @@ export function App() {
         {view === "rules" && <RulesView key={rulesScope} api={api} folders={folders} initialScope={rulesScope} />}
         {view === "library" && <LibraryView api={api} onNewChat={() => openChat(null)} />}
         {view === "memory" && <MemoryView api={api} onOpenChat={(id) => openChat(id)} />}
-        {view === "settings" && <SettingsView api={api} onSignOut={logout} onOpenVoices={() => go("voices")} />}
+        {view === "settings" && <SettingsView api={api} onChanged={() => void refreshModels()} onSignOut={logout} onOpenVoices={() => go("voices")} />}
         {view === "voices" && <VoicesView api={api} onBrowseModels={() => go("models")} />}
         {view === "models" && (
           <ModelsView

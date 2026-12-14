@@ -83,8 +83,27 @@ look around, edit files, run commands (tests, builds, git), and report back.
 | `list_files`, `read_file`, `search_files` | Never needed |
 | `write_file`, `edit_file`, `run_command` | **Asked every time**, unless Auto-approve is on |
 
-The approval card shows what will happen (the command, or the file content or diff). Choose
-**Approve**, **Approve all in this run**, or **Deny** (the agent is told and asks how to proceed).
+The approval card shows what will happen (the whole command, the file content or diff) and which
+workspace it runs in. Choose **Approve**, **Always allow…**, **Approve all in this run**, or
+**Deny** (the agent is told and asks how to proceed).
+
+### Always allow
+
+**Always allow…** approves the action and saves a rule so the same kind of action stops asking,
+in this workspace or everywhere:
+
+- **Commands** are split into their parts (`&&`, `||`, `;`, `|`, `&`, new lines) and each part is
+  offered on its own: *always allow `git status`*, *`npm test`*, *`echo`*. Tools like git, npm,
+  pip, cargo, docker and gh are ruled per subcommand, so allowing `git status` doesn't allow
+  `git push`. A command runs without asking only when **every** part is allowed.
+- **File edits**: *always allow edits in `src/`* (or anywhere in the workspace), per workspace.
+- **Other tools** (GitHub, connected apps): by tool name, never for tools marked destructive.
+
+Some parts can never be always-allowed, and the card says why: deleting (`rm`, `git clean`,
+`git branch -D`), `sudo`/`su`, shells and interpreters running given code (`bash -c`, `eval`,
+`python -c`), wrappers that run other commands (`xargs`, `env`, `find`), force-pushes and
+`git reset --hard`, commands run inside other commands (`$(...)`, backticks, subshells, here-docs)
+and redirects that write outside the workspace. Manage saved rules under **Rules → Always allowed**.
 
 ### The environment
 

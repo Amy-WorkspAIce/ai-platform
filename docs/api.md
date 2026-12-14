@@ -86,7 +86,17 @@ Planned: `/v1/embeddings`, `/v1/completions`, tool calling with connector tools.
 | GET | `/api/videos` | Video gallery. |
 | GET/DELETE | `/api/videos/{id}` | Fetch the MP4, or delete it. |
 | POST | `/api/agent/chat` | The chat endpoint (tools included). Body: `model` (`auto` picks the coding or chat model per message and sends a `model` event: `{"model", "purpose"}`), `message`, `conversation_id?`, `folder_id?` (for a new chat), `mode` (`chat` or `agent`), `web?` (omit to follow the setting; `false` disables), `workspace?`, `auto_approve`. Media tools are offered for installed models; `tool_result` events may carry `attachments` (`image` id, `video` job_id, `audio` id); `notice` events report fallbacks. Streams server-sent events: `start`, `text`, `reasoning`, `tool_call`, `tool_result`, `notice`, `answer_done` (reply complete), `memory` (`{"action": "remembered"|"updated"|"removed"|"failed", "text"}`, after the answer; it finishes even if the client disconnects), `error`, `done`. Saves the conversation, including tool calls. Long chats are condensed automatically (a `notice` says so). |
-| POST | `/api/agent/runs/{run_id}/approve` | `{"call_id", "approve", "always"}`: answer a pending approval. |
+| POST | `/api/agent/runs/{run_id}/approve` | `{"call_id", "approve", "always", "rule"?, "scope"?}`: answer a pending approval. `rule` is the index of one of the call's `offers` (from its `tool_call` event, which also carries `risks`, `workspace` and `allowed_by`) to save as an "always allow" rule; `scope` is `workspace` (default) or `global`. |
+| GET | `/api/approval-rules` | Saved "always allow" rules: `[{"id", "kind", "label", "scope", ...}]`. |
+| DELETE | `/api/approval-rules/{id}` | Remove one. |
+| GET | `/api/keys` | `{"main": {"source"}, "keys": [{"id", "name", "scope", "hint", "created_at", "last_used_at"}], "you"}`: extra API keys (never the keys themselves). |
+| POST | `/api/keys` | `{"name", "scope": "openai"|"full"}`: make a key. Returns `{"key", "record"}`; the key is shown only here. `openai` keys only reach `/v1`. |
+| DELETE | `/api/keys/{id}` | Revoke a key. |
+| GET | `/api/providers` | Providers: `[{"name", "base_url", "key_set", "enabled", "source": "ollama"|"env"|"settings"}]`. |
+| POST | `/api/providers` | `{"name", "base_url", "api_key"?, "skip_test"?}`: add one. Checked with `GET {base_url}/models` first unless `skip_test`; returns `{"providers", "test"}`. |
+| PATCH | `/api/providers/{name}` | `{"base_url"?, "api_key"?, "clear_key"?, "enabled"?}`: change one added in Settings. |
+| DELETE | `/api/providers/{name}` | Remove one added in Settings. |
+| POST | `/api/providers/{name}/test` | `{"ok", "models"?, "sample"?, "error"?}`. |
 | GET/POST | `/api/workspaces` | List workspaces (with git branch/changes) or create one: `{"name", "git_url"?}`. |
 | DELETE | `/api/workspaces/{name}` | Delete a workspace and its files. |
 

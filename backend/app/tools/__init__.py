@@ -22,6 +22,8 @@ class Tool:
     mutating: bool = False
     # For the UI: which argument best summarizes the call.
     summary_arg: str | None = None
+    # Can't be undone (deletes, overwrites): never covered by an "always allow" rule.
+    destructive: bool = False
 
     def schema(self) -> dict:
         return {

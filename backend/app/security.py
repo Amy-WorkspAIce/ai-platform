@@ -51,12 +51,27 @@ def require_api_key(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> None:
+    """The main key, or an extra key from Settings > API keys. Keys limited to the
+    OpenAI-compatible API only reach ``/v1``."""
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Missing or invalid API key",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if credentials is None:
+        raise unauthorized
+    given = credentials.credentials
     expected: str = request.app.state.api_key
-    if credentials is None or not hmac.compare_digest(
-        credentials.credentials.encode(), expected.encode()
-    ):
+    if hmac.compare_digest(given.encode(), expected.encode()):
+        request.state.api_key_name = "main"
+        return
+    keys = getattr(request.app.state, "api_keys", None)
+    record = keys.check(given) if keys is not None else None
+    if record is None:
+        raise unauthorized
+    if record["scope"] == "openai" and not request.url.path.startswith("/v1/"):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid API key",
-            headers={"WWW-Authenticate": "Bearer"},
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"The key '{record['name']}' can only use the OpenAI-compatible API (/v1).",
         )
+    request.state.api_key_name = record["name"]

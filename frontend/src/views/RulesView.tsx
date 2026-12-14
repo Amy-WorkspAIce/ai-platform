@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Api, Folder, Rule, RuleApplies, RuleListing, WorkspaceInfo } from "../api";
+import type { Api, ApprovalRule, Folder, Rule, RuleApplies, RuleListing, WorkspaceInfo } from "../api";
+import { RuleLabel } from "./ChatView";
 
 const APPLIES: Record<RuleApplies, string> = {
   always: "Every chat and task",
@@ -157,7 +158,59 @@ export function RulesView({ api, folders, initialScope }: { api: Api; folders: F
           )}
         </>
       )}
+      <AlwaysAllowed api={api} />
     </div>
+  );
+}
+
+/** Agent actions saved with "Always allow…" on an approval card. */
+function AlwaysAllowed({ api }: { api: Api }) {
+  const [rules, setRules] = useState<ApprovalRule[] | null>(null);
+  const [error, setError] = useState("");
+  const load = () =>
+    api
+      .approvalRules()
+      .then(setRules)
+      .catch((e) => setError(errorText(e)));
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
+
+  return (
+    <section className="card setting">
+      <h2>Always allowed</h2>
+      <p className="muted small">
+        Agent actions that run without asking, saved with <strong>Always allow…</strong> on an approval card. A command
+        runs without asking only when every part of it is allowed; deleting files, sudo, force-pushes and commands run
+        inside other commands always ask.
+      </p>
+      {error && <p className="error small">{error}</p>}
+      {rules && rules.length === 0 && <p className="muted small">Nothing yet: every action that changes things asks first.</p>}
+      {rules && rules.length > 0 && (
+        <ul className="allow-list">
+          {rules.map((r) => (
+            <li key={r.id}>
+              <span>
+                <span className="muted small">{r.kind === "command" ? "Command " : r.kind === "file" ? "File " : "Tool "}</span>
+                <RuleLabel text={r.label} />
+              </span>
+              <button
+                className="link danger small"
+                onClick={() =>
+                  api
+                    .deleteApprovalRule(r.id)
+                    .then(load)
+                    .catch((e) => setError(errorText(e)))
+                }
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

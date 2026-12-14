@@ -7,6 +7,7 @@ import {
   getPref,
   setPref,
   type AgentEvent,
+  type ApprovalOffer,
   type Attachment,
   type ChatDetails as Details,
   type ModelInfo,
@@ -53,6 +54,10 @@ type Item =
       status: ToolStatus;
       output?: string;
       attachments?: Attachment[];
+      offers?: ApprovalOffer[];
+      risks?: string[];
+      workspace?: string | null;
+      allowedBy?: string | null;
     };
 
 type Mode = "chat" | "agent";
@@ -76,6 +81,7 @@ const SUMMARY_ARG: Record<string, string> = {
 
 /** Tools whose result is media shown in the chat. */
 const MEDIA_TOOLS = new Set(["generate_image", "edit_image", "generate_video", "speak"]);
+const FILE_TOOLS = new Set(["write_file", "edit_file"]);
 
 const TOOL_LABEL: Record<string, string> = {
   web_search: "Searched the web",
@@ -362,6 +368,10 @@ export function ChatView({
             args: e.arguments,
             summary: e.summary,
             status: e.needs_approval ? "awaiting" : "running",
+            offers: e.offers,
+            risks: e.risks,
+            workspace: e.workspace,
+            allowedBy: e.allowed_by,
           },
         ]);
         break;
@@ -401,10 +411,10 @@ export function ChatView({
     }
   }
 
-  async function decide(id: string, approve: boolean, always = false) {
+  async function decide(id: string, approve: boolean, always = false, rule?: RuleChoice) {
     if (!runId.current) return;
     try {
-      await api.approve(runId.current, id, approve, always);
+      await api.approve(runId.current, id, approve, always, rule);
       updateTool(id, { status: approve ? "running" : "error", output: approve ? undefined : "Denied." });
       if (always && approve) setAutoApprove(true);
     } catch (e) {
@@ -929,6 +939,8 @@ function UserMessage({
   );
 }
 
+type RuleChoice = { index: number; scope: "workspace" | "global" };
+
 function ToolCard({
   api,
   item,
@@ -936,7 +948,7 @@ function ToolCard({
 }: {
   api: Api;
   item: Extract<Item, { kind: "tool" }>;
-  onDecide: (id: string, approve: boolean, always?: boolean) => void;
+  onDecide: (id: string, approve: boolean, always?: boolean, rule?: RuleChoice) => void;
 }) {
   const media = MEDIA_TOOLS.has(item.name);
   const args = typeof item.args === "object" ? item.args : {};
@@ -947,6 +959,12 @@ function ToolCard({
         ? `- ${String(args.old_text ?? "").split("\n").join("\n- ")}\n+ ${String(args.new_text ?? "").split("\n").join("\n+ ")}`
         : "";
   const awaiting = item.status === "awaiting";
+  // Shown in full while waiting: a command cut off at "git clone https://…" can't be judged.
+  const command = item.name === "run_command" ? String(args.command ?? "") : "";
+  const path = FILE_TOOLS.has(item.name) ? String(args.path ?? "") : "";
+  const offers = item.offers ?? [];
+  const [choosing, setChoosing] = useState(false);
+  const [scope, setScope] = useState<"workspace" | "global">(item.workspace ? "workspace" : "global");
 
   return (
     <div className={`tool-card ${item.status} ${media ? "media-tool" : ""}`}>
@@ -956,8 +974,40 @@ function ToolCard({
           <span className="tool-label">{toolLabel(item.name)}</span>
           {item.summary && <code className="tool-summary">{item.summary}</code>}
           {awaiting && <span className="tool-waiting">needs approval</span>}
+          {item.allowedBy && (
+            <span className="tool-allowed muted" title={`Allowed without asking by your rule: ${item.allowedBy}`}>
+              always allowed
+            </span>
+          )}
           {media && item.status === "running" && <span className="tool-waiting muted">working…</span>}
         </summary>
+        {awaiting && (command || path || item.workspace) && (
+          <div className="tool-where">
+            {command && <pre className="tool-command">{command}</pre>}
+            <p className="muted small">
+              {path && (
+                <>
+                  File <code>{path}</code>{" "}
+                </>
+              )}
+              {item.workspace ? (
+                <>
+                  in workspace <code>{item.workspace}</code>
+                </>
+              ) : (
+                command && "in this chat's workspace"
+              )}
+            </p>
+          </div>
+        )}
+        {awaiting && item.risks && item.risks.length > 0 && (
+          <ul className="tool-risks small">
+            {item.risks.map((r) => (
+              <li key={r}>{r}: check it carefully, this can't be always-allowed.</li>
+            ))}
+          </ul>
+        )}
+        {item.allowedBy && <p className="muted small tool-rule-note">Allowed by your rule: {item.allowedBy}</p>}
         {preview && <pre className="tool-preview">{preview.length > 4000 ? `${preview.slice(0, 4000)}\n…` : preview}</pre>}
         {item.output != null && <pre className="tool-output">{item.output}</pre>}
         {typeof item.args === "string" && <pre className="tool-output">{item.args}</pre>}
@@ -972,6 +1022,11 @@ function ToolCard({
           <button className="primary" onClick={() => onDecide(item.id, true)}>
             Approve
           </button>
+          {offers.length > 0 && (
+            <button className="secondary" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+              Always allow…
+            </button>
+          )}
           <button className="secondary" onClick={() => onDecide(item.id, true, true)}>
             Approve all in this run
           </button>
@@ -980,7 +1035,54 @@ function ToolCard({
           </button>
         </div>
       )}
+      {awaiting && choosing && (
+        <div className="tool-rules">
+          <p className="muted small">Approve this, and from now on don't ask for:</p>
+          {offers.map((o, i) => (
+            <button
+              key={o.label}
+              className="secondary tool-rule"
+              disabled={o.workspace_only && !item.workspace}
+              onClick={() => onDecide(item.id, true, false, { index: i, scope: o.workspace_only ? "workspace" : scope })}
+            >
+              <RuleLabel text={o.label} />
+            </button>
+          ))}
+          {offers.some((o) => !o.workspace_only) && (
+            <div className="tool-rule-scope small" role="radiogroup" aria-label="Where the rule applies">
+              <label>
+                <input
+                  type="radio"
+                  checked={scope === "workspace"}
+                  disabled={!item.workspace}
+                  onChange={() => setScope("workspace")}
+                />{" "}
+                Only in {item.workspace ? <code>{item.workspace}</code> : "this workspace"}
+              </label>
+              <label>
+                <input type="radio" checked={scope === "global"} onChange={() => setScope("global")} /> Everywhere
+              </label>
+            </div>
+          )}
+          {command && (
+            <p className="muted small">
+              A command runs without asking only when every part of it is allowed. Deleting files, sudo, force-pushes
+              and commands run inside other commands always ask. Manage rules in Rules.
+            </p>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+/** "Always allow `git clone`" with the backticked part as code. */
+export function RuleLabel({ text }: { text: string }) {
+  const parts = text.split("`");
+  return (
+    <>
+      {parts.map((part, i) => (i % 2 ? <code key={i}>{part}</code> : <span key={i}>{part}</span>))}
+    </>
   );
 }
 
