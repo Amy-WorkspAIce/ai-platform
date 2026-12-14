@@ -1,6 +1,7 @@
 import { ConnectedApps } from "./ConnectedApps";
 import { useEffect, useState } from "react";
 import { Api, getPref, setPref, type AppSettings } from "../api";
+import { SuiteThemeNote, useSuiteTheme } from "../suite/theme";
 import { MIC_PREF, SPEAKER_PREF, canChooseSpeaker, useAudioDevices, useDevicePref } from "../devices";
 import { canRecord } from "../recorder";
 
@@ -130,6 +131,7 @@ export function SettingsView({ api, onChanged, onSignOut, onOpenVoices }: Props)
 
 function Appearance() {
   const [theme, setTheme] = useState<Theme>(() => (getPref("theme") as Theme) || "dark");
+  const suite = useSuiteTheme();
   const choose = (t: Theme) => {
     setTheme(t);
     setPref("theme", t);
@@ -138,13 +140,17 @@ function Appearance() {
   return (
     <section className="card setting">
       <h2>Appearance</h2>
-      <div className="segmented" role="radiogroup" aria-label="Theme">
-        {(["dark", "light", "system"] as Theme[]).map((t) => (
-          <button key={t} role="radio" aria-checked={theme === t} className={theme === t ? "active" : ""} onClick={() => choose(t)}>
-            {t === "system" ? "Match system" : t[0].toUpperCase() + t.slice(1)}
-          </button>
-        ))}
-      </div>
+      {suite ? (
+        <SuiteThemeNote suite={suite} />
+      ) : (
+        <div className="segmented" role="radiogroup" aria-label="Theme">
+          {(["dark", "light", "system"] as Theme[]).map((t) => (
+            <button key={t} role="radio" aria-checked={theme === t} className={theme === t ? "active" : ""} onClick={() => choose(t)}>
+              {t === "system" ? "Match system" : t[0].toUpperCase() + t.slice(1)}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="muted small">Dark is the default. This is saved in this browser only.</p>
     </section>
   );

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, getApiKey, setApiKey, type Conversation, type Folder, type ModelInfo } from "./api";
+import { useSuiteTheme } from "./suite/theme";
 import { ChatList } from "./ChatList";
 import { Icon } from "./icons";
 import { loadModelTable } from "./modelTable";
@@ -228,6 +229,15 @@ function KeyPrompt({ error, onSubmit }: { error: string; onSubmit: (key: string)
 
 /** The brand lockup; the light-ground version shows in the light theme. */
 function Logo() {
+  const suite = useSuiteTheme();
+  if (suite?.brand.logo || suite?.brand.name) {
+    return (
+      <span className="brand-custom">
+        {suite.brand.logo && <img className="brand-logo custom" src={suite.brand.logo} alt={suite.brand.name ?? "Logo"} />}
+        {suite.brand.name && !suite.brand.logo && <span className="brand-name">{suite.brand.name}</span>}
+      </span>
+    );
+  }
   return (
     <>
       <img className="brand-logo on-dark" src="/brand/amy-workspaice-lockup.svg" alt="Amy-WorkspAIce" />
