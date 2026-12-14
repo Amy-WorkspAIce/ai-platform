@@ -1,10 +1,15 @@
 """Runtime configuration, read from environment variables prefixed with ``AMY_``."""
 
+import json
+import logging
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import BaseModel
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, ValidationError, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+log = logging.getLogger(__name__)
 
 
 class ProviderConfig(BaseModel):
@@ -30,7 +35,9 @@ class Settings(BaseSettings):
 
     # Extra OpenAI-compatible providers, as JSON:
     #   AMY_PROVIDERS='[{"name":"openai","base_url":"https://api.openai.com/v1","api_key":"sk-..."}]'
-    providers: list[ProviderConfig] = []
+    # Blank (as an empty Unraid template field sends it) means none. A value that isn't valid
+    # JSON is logged and ignored rather than stopping the whole platform from starting.
+    providers: Annotated[list[ProviderConfig], NoDecode] = []
 
     # Directory holding the built frontend. Served at / when present.
     static_dir: Path = Path("/app/static")
@@ -81,6 +88,26 @@ class Settings(BaseSettings):
 
     # Timeout for upstream model requests, in seconds. Generation can be slow on big models.
     upstream_timeout: float = 600.0
+
+    @field_validator("providers", mode="before")
+    @classmethod
+    def _parse_providers(cls, value):
+        if not isinstance(value, str):
+            return value
+        if not value.strip():
+            return []
+        try:
+            parsed = json.loads(value)
+            items = parsed if isinstance(parsed, list) else [parsed]
+            return [ProviderConfig.model_validate(p) for p in items]
+        except (ValueError, ValidationError) as exc:
+            log.error(
+                "Ignoring AMY_PROVIDERS: it must be a JSON list like "
+                '[{"name": "vllm", "base_url": "http://host:8000/v1"}] (%s). '
+                "Providers can also be added in Settings > Providers.",
+                str(exc).splitlines()[0],
+            )
+            return []
 
 
 @lru_cache
