@@ -20,6 +20,11 @@ if [ "$(id -u)" = "0" ]; then
   chown "$PUID:$PGID" "$DATA"
   [ -d "$DATA/secrets" ] && chown -R "$PUID:$PGID" "$DATA/secrets"
   [ -d "$DATA/ollama" ] && chown "$PUID:$PGID" "$DATA/ollama"
+  # Caches are rebuilt freely, so they can always be handed to the app. Folders and files
+  # directly in $DATA made by root or an earlier PUID (a template change) are fixed too,
+  # without walking their contents (models and workspaces can be huge).
+  { mkdir -p "$DATA/cache" && chown -R "$PUID:$PGID" "$DATA/cache"; } || echo "[amy] couldn't take over $DATA/cache"
+  find "$DATA" -mindepth 1 -maxdepth 1 ! -user "$PUID" -exec chown "$PUID:$PGID" {} + || true
   # Compiled GPU kernels; persisting them avoids a slow first run after every restart.
   if [ -n "${CUDA_CACHE_PATH:-}" ]; then
     mkdir -p "$CUDA_CACHE_PATH" && chown -R "$PUID:$PGID" "$CUDA_CACHE_PATH"

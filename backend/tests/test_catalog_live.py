@@ -370,3 +370,29 @@ def test_sizes_the_listing_lacks_are_added_up_from_the_files(tmp_path):
 
     variant = asyncio.run(go())[0]["variants"][0]
     assert variant["size_gb"] == 3.09 and variant["vram_gb"] == 4.6
+
+
+def test_an_unwritable_cache_only_warns(tmp_path, caplog):
+    """AMY-66: a cache folder the app can't write (made by root or another PUID) logs a
+    warning; the catalog keeps working from memory."""
+    blocked = tmp_path / "not-a-folder"
+    blocked.write_text("")  # a file where the cache folder should be: mkdir/write fail
+    lc = live.LiveCatalog(blocked / "catalog", httpx.AsyncClient())
+    lc._sizes["qwen3:4b"] = 2.5
+    with caplog.at_level("WARNING"):
+        lc._save(lc._sizes_file, lc._sizes)
+    assert "Can't write catalog cache" in caplog.text
+    assert lc._sizes == {"qwen3:4b": 2.5}
+
+
+def test_the_entrypoint_hands_the_cache_to_the_app_user_before_dropping_root():
+    """AMY-66: /data/cache (and anything directly in /data) owned by someone else is chowned
+    to PUID:PGID while the entrypoint is still root."""
+    from pathlib import Path
+
+    script = (Path(__file__).parents[2] / "docker" / "entrypoint.sh").read_text()
+    fix = script.index('chown -R "$PUID:$PGID" "$DATA/cache"')
+    top = script.index('find "$DATA" -mindepth 1 -maxdepth 1 ! -user "$PUID"')
+    drop = script.index("run_as() { setpriv")
+    root_block = script.index('if [ "$(id -u)" = "0" ]; then')
+    assert root_block < fix < drop and root_block < top < drop
