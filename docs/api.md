@@ -91,7 +91,9 @@ Planned: `/v1/embeddings`, `/v1/completions`, tool calling with connector tools.
 | DELETE | `/api/approval-rules/{id}` | Remove one. |
 | GET | `/api/keys` | `{"main": {"source"}, "keys": [{"id", "name", "scope", "hint", "created_at", "last_used_at"}], "you"}`: extra API keys (never the keys themselves). |
 | POST | `/api/keys` | `{"name", "scope": "openai"|"full"}`: make a key. Returns `{"key", "record"}`; the key is shown only here. `openai` keys only reach `/v1`. |
-| DELETE | `/api/keys/{id}` | Revoke a key. |
+| DELETE | `/api/keys/{id}` | Revoke a key (400 for hub service accounts: remove those in the hub). |
+| PUT | `/api/service-accounts/hub/{id}` | The hub only (main key): `{"name", "key_hash", "grants"}` adds or updates a read-only hub service account (`grants: {"chats": true}` adds conversations and memory). |
+| DELETE | `/api/service-accounts/hub/{id}` | The hub only: remove one. |
 | GET | `/api/providers` | Providers: `[{"name", "base_url", "key_set", "enabled", "source": "ollama"|"env"|"settings"}]`. |
 | POST | `/api/providers` | `{"name", "base_url", "api_key"?, "skip_test"?}`: add one. Checked with `GET {base_url}/models` first unless `skip_test`; returns `{"providers", "test"}`. |
 | PATCH | `/api/providers/{name}` | `{"base_url"?, "api_key"?, "clear_key"?, "enabled"?}`: change one added in Settings. |

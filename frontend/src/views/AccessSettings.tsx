@@ -5,6 +5,13 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const when = (t: number | null) => (t ? new Date(t * 1000).toLocaleString() : "never");
 
 /** Extra API keys for other tools: named, shown once, revocable. */
+const SCOPE_TEXT: Record<ApiKeyInfo["scope"], string> = {
+  openai: "OpenAI-compatible API only",
+  full: "full access",
+  read: "read-only: status, models, providers, connectors",
+  "read-chats": "read-only, including chats and memory",
+};
+
 export function ApiKeys({ api, onSignOut }: { api: Api; onSignOut: () => void }) {
   const [list, setList] = useState<ApiKeyList | null>(null);
   const [name, setName] = useState("");
@@ -93,12 +100,18 @@ export function ApiKeys({ api, onSignOut }: { api: Api; onSignOut: () => void })
                 <strong>{k.name}</strong> <code className="muted">{k.hint}</code>
                 <span className="muted small">
                   {" "}
-                  · {k.scope === "openai" ? "OpenAI-compatible API only" : "full access"} · last used {when(k.last_used_at)}
+                  · {SCOPE_TEXT[k.scope]} · last used {when(k.last_used_at)}
                 </span>
               </span>
-              <button className="link danger small" onClick={() => void revoke(k)}>
-                Revoke
-              </button>
+              {k.source === "hub" ? (
+                <span className="muted small" title="Hub service accounts are managed in the hub (Service accounts)">
+                  managed in the hub
+                </span>
+              ) : (
+                <button className="link danger small" onClick={() => void revoke(k)}>
+                  Revoke
+                </button>
+              )}
             </li>
           ))}
         </ul>

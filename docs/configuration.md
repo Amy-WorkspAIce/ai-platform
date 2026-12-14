@@ -61,3 +61,9 @@ Give other tools (a coding assistant, Open WebUI, a script) their own key in **S
 keys**: each has a name, is shown once, and can be revoked without touching the main key. A key
 can be limited to the OpenAI-compatible API (`/v1`), so it can use models but not change
 settings or read chats. Only a hash is stored (`/data/secrets/api_keys.json`).
+
+**Hub service accounts** (bots and scripts made in the hub's *Service accounts*) work here too
+when given the AI Platform: the hub sends the account's name and key hash, and it shows in
+Settings → API keys as *managed in the hub*. They are **read-only**: status, models, providers
+and connectors (GET only); the *chats* grant (`{"chats": true}`) adds conversations and memory.
+They can't change anything, and are removed from the hub.

@@ -42,8 +42,53 @@ async def create_key(request: Request, body: NewKey) -> dict:
 
 @keys.delete("/{key_id}", status_code=204)
 async def revoke_key(request: Request, key_id: str) -> Response:
-    if not request.app.state.api_keys.revoke(key_id):
+    try:
+        gone = request.app.state.api_keys.revoke(key_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if not gone:
         raise HTTPException(404, "No such key")
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------- hub service accounts
+
+hub_accounts = APIRouter(
+    prefix="/api/service-accounts/hub", dependencies=[Depends(require_api_key)]
+)
+
+
+class HubAccount(BaseModel):
+    name: str = Field(max_length=60)
+    key_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    grants: dict = {}
+
+
+def _hub_only(request: Request) -> None:
+    if getattr(request.state, "api_key_name", None) != "main":
+        raise HTTPException(403, "Only the hub (with this app's main key) manages these.")
+
+
+@hub_accounts.put("/{account_id}")
+async def put_hub_account(request: Request, account_id: str, body: HubAccount) -> dict:
+    """The hub adds or updates a service account: read-only; ``{"chats": true}`` also lets it
+    read conversations and memory."""
+    _hub_only(request)
+    try:
+        record = request.app.state.api_keys.put_hub(account_id, body.name, body.key_hash,
+                                                    body.grants)  # fmt: skip
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    what = "status, models, providers and connectors"
+    if record["scope"] == "read-chats":
+        what += ", chats and memory"
+    return {"ok": True, "notes": [f"Read-only: {what}."]}
+
+
+@hub_accounts.delete("/{account_id}", status_code=204)
+async def remove_hub_account(request: Request, account_id: str) -> Response:
+    _hub_only(request)
+    request.app.state.api_keys.remove_hub(account_id)
     return Response(status_code=204)
 
 

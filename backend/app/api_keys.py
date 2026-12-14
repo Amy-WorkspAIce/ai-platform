@@ -7,12 +7,14 @@ the key itself is shown once, when it's made.
 
 Scopes: ``full`` (everything, like the main key) or ``openai`` (only ``/v1``: models and chat
 completions, so a tool can use the models but not change settings, install models or read
-chats).
+chats). Hub service accounts, pushed by the hub, are ``read`` (status, models, providers,
+connectors) or ``read-chats`` (also conversations and memory): GET only.
 """
 
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -21,6 +23,27 @@ from pathlib import Path
 
 SCOPES = ("full", "openai")
 PREFIX = "amy-k-"
+# Hub service accounts (bots and scripts managed in the hub) use the hub's key format. The hub
+# pushes each one here with only its key's hash; they can only read (see READ_ONLY).
+HUB_PREFIX = "amy_"
+HUB_SCOPES = ("read", "read-chats")
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+ACCOUNT_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+# What read-only keys may GET: status, models, providers and connectors (no secrets in any);
+# "read-chats" adds conversations and memory. Nothing that changes anything, ever.
+READ_ONLY = re.compile(
+    r"^/api/(system|hardware|models/installed|models/pulls|connectors|providers)$|^/v1/models$"
+)
+READ_CHATS = re.compile(r"^/api/(conversations(/[^/]+(/details)?)?|folders|memory)$")
+
+
+def may_read(scope: str, method: str, path: str) -> bool:
+    if method not in ("GET", "HEAD"):
+        return False
+    return bool(READ_ONLY.match(path) or (scope == "read-chats" and READ_CHATS.match(path)))
+
+
 TOUCH_EVERY = 60  # seconds between "last used" writes for one key
 
 
@@ -85,14 +108,49 @@ class ApiKeys:
     def revoke(self, key_id: str) -> bool:
         with self._lock:
             data = dict(self._read())
+            if (data.get(key_id) or {}).get("source") == "hub":
+                raise ValueError("That's a hub service account: remove it in the hub.")
             if data.pop(key_id, None) is None:
+                return False
+            self._write(data)
+        return True
+
+    def put_hub(self, account_id: str, name: str, key_hash: str, grants: dict) -> dict:
+        """Add or update a hub service account (read-only; ``{"chats": true}`` adds chats)."""
+        if not ACCOUNT_ID.match(account_id or ""):
+            raise ValueError("Bad account id.")
+        if not HEX64.match(key_hash or ""):
+            raise ValueError("key_hash must be a SHA-256 hex digest.")
+        name = " ".join(str(name or "").split())[:60] or account_id
+        scope = "read-chats" if (grants or {}).get("chats") else "read"
+        rid = "hub-" + account_id
+        with self._lock:
+            data = dict(self._read())
+            old = data.get(rid) or {}
+            data[rid] = {
+                "id": rid,
+                "name": name,
+                "scope": scope,
+                "hint": "hub service account",
+                "hash": key_hash,
+                "source": "hub",
+                "created_at": old.get("created_at") or time.time(),
+                "last_used_at": old.get("last_used_at"),
+            }
+            self._write(data)
+        return self._public(data[rid])
+
+    def remove_hub(self, account_id: str) -> bool:
+        with self._lock:
+            data = dict(self._read())
+            if data.pop("hub-" + account_id, None) is None:
                 return False
             self._write(data)
         return True
 
     def check(self, key: str) -> dict | None:
         """The key's record if it's one of ours, noting when it was used."""
-        if not key.startswith(PREFIX):
+        if not key.startswith((PREFIX, HUB_PREFIX)):
             return None
         digest = _hash(key)
         found = next(

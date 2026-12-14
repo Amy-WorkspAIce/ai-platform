@@ -24,6 +24,7 @@
   "https_port": 8443,
   "health": "/health",
   "data": "/data",
+  "service_accounts": "/api/service-accounts/hub",
   "settings": [
     {
       "name": "AMY_HF_TOKEN",

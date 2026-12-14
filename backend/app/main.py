@@ -118,6 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(connectors.router)
     app.include_router(access.keys)
     app.include_router(access.providers)
+    app.include_router(access.hub_accounts)
     app.include_router(settings_api.router)
     app.include_router(media.api)
     app.include_router(media.v1)

@@ -693,7 +693,8 @@ export type ApiKeyScope = "full" | "openai";
 export type ApiKeyInfo = {
   id: string;
   name: string;
-  scope: ApiKeyScope;
+  scope: ApiKeyScope | "read" | "read-chats";
+  source?: "hub";
   hint: string;
   created_at: number;
   last_used_at: number | null;

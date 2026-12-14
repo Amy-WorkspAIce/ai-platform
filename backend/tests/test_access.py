@@ -137,3 +137,49 @@ def test_saved_providers_survive_restart(tmp_path, monkeypatch):
         c.post("/api/providers", json=body, headers=MAIN)
     with TestClient(create_app(settings)) as c:
         assert [p["name"] for p in c.get("/api/providers", headers=MAIN).json()] == ["vllm"]
+
+
+def test_hub_service_accounts_only_read(client, tmp_path):
+    """AMY-115: the hub pushes service accounts; they can read status but change nothing."""
+    import hashlib
+
+    key = "amy_" + "r" * 43
+    body = {
+        "name": "Claude-Bot",
+        "key_hash": hashlib.sha256(key.encode()).hexdigest(),
+        "grants": {},
+    }
+    # Only the hub (the main key) manages them.
+    other = client.post("/api/keys", json={"name": "x", "scope": "full"}, headers=MAIN).json()
+    assert client.put("/api/service-accounts/hub/abc", json=body,
+                      headers=bearer(other["key"])).status_code == 403  # fmt: skip
+    put = client.put("/api/service-accounts/hub/abc", json=body, headers=MAIN)
+    assert put.status_code == 200 and "Read-only" in put.json()["notes"][0]
+    assert key not in (tmp_path / "secrets" / "api_keys.json").read_text()
+
+    me = bearer(key)
+    for path in ("/api/system", "/api/models/installed", "/api/providers", "/api/connectors",
+                 "/v1/models"):  # fmt: skip
+        assert client.get(path, headers=me).status_code not in (401, 403), path  # 409: no Ollama
+    for method, path in [("GET", "/api/keys"), ("GET", "/api/settings"),
+                         ("GET", "/api/conversations"), ("GET", "/api/memory"),
+                         ("POST", "/api/providers"), ("POST", "/v1/chat/completions"),
+                         ("DELETE", "/api/connectors/x"), ("PUT", "/api/service-accounts/hub/abc")]:  # fmt: skip
+        r = client.request(method, path, headers=me, json={})
+        assert r.status_code == 403 and "read-only" in r.json()["detail"], (method, path)
+
+    # Listed in Settings > API keys, but removed only from the hub.
+    listed = client.get("/api/keys", headers=MAIN).json()["keys"]
+    hub = next(k for k in listed if k.get("source") == "hub")
+    assert hub["name"] == "Claude-Bot" and hub["scope"] == "read" and "hash" not in hub
+    assert client.delete(f"/api/keys/{hub['id']}", headers=MAIN).status_code == 400
+
+    # The chats grant adds conversations and memory, still read-only.
+    body["grants"] = {"chats": True}
+    client.put("/api/service-accounts/hub/abc", json=body, headers=MAIN)
+    assert client.get("/api/conversations", headers=me).status_code == 200
+    assert client.get("/api/memory", headers=me).status_code == 200
+    assert client.post("/api/conversations", headers=me, json={}).status_code == 403
+
+    assert client.delete("/api/service-accounts/hub/abc", headers=MAIN).status_code == 204
+    assert client.get("/api/system", headers=me).status_code == 401
