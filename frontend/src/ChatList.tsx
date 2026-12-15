@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Api, Conversation, Folder } from "./api";
+import { useDrag } from "./drag";
 import { Icon } from "./icons";
 
 type Props = {
@@ -15,7 +16,6 @@ type Props = {
   onOpenRules: (folderId: string) => void;
 };
 
-const DRAG_TYPE = "application/x-amy-chat";
 
 /** Sidebar chat history: collapsible folders (drag chats in and out) plus unfiled chats. */
 export function ChatList({ api, conversations, folders, activeId, onOpen, onNewChat, onChanged, onDeleted, onError, onOpenRules }: Props) {
@@ -65,31 +65,21 @@ export function ChatList({ api, conversations, folders, activeId, onOpen, onNewC
   }
 
   // Drag and drop: chats are draggable; folders and the unfiled area accept them.
-  const dropProps = (target: string | null) => ({
-    onDragOver: (e: React.DragEvent) => {
-      if (e.dataTransfer.types.includes(DRAG_TYPE)) {
-        e.preventDefault();
-        setDropTarget(target ?? "unfiled");
-      }
-    },
-    onDragLeave: () => setDropTarget(null),
-    onDrop: (e: React.DragEvent) => {
-      e.preventDefault();
+  const drag = useDrag<string>({
+    onMove: (_id, target) => setDropTarget(target ? target.id : null),
+    onDrop: (id, target) => {
       setDropTarget(null);
-      const id = e.dataTransfer.getData(DRAG_TYPE);
-      if (id) void move(id, target);
+      if (target) void move(id, target.id === "unfiled" ? null : target.id);
     },
+    onCancel: () => setDropTarget(null),
   });
+  const dropProps = (target: string | null) => ({ "data-drop": target ?? "unfiled" });
 
   function ChatItem({ c }: { c: Conversation }) {
     return (
       <div
         className={`history-item ${activeId === c.id ? "active" : ""}`}
-        draggable
-        onDragStart={(e) => {
-          e.dataTransfer.setData(DRAG_TYPE, c.id);
-          e.dataTransfer.effectAllowed = "move";
-        }}
+        {...drag.source(c.id, moving === c.id)}
       >
         {moving === c.id ? (
           <select
