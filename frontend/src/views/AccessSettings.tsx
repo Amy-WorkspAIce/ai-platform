@@ -10,6 +10,7 @@ const SCOPE_TEXT: Record<ApiKeyInfo["scope"], string> = {
   full: "full access",
   read: "read-only: status, models, providers, connectors",
   "read-chats": "read-only, including chats and memory",
+  hub: "hub service account",
 };
 
 export function ApiKeys({ api, onSignOut }: { api: Api; onSignOut: () => void }) {
@@ -100,7 +101,7 @@ export function ApiKeys({ api, onSignOut }: { api: Api; onSignOut: () => void })
                 <strong>{k.name}</strong> <code className="muted">{k.hint}</code>
                 <span className="muted small">
                   {" "}
-                  · {SCOPE_TEXT[k.scope]} · last used {when(k.last_used_at)}
+                  · {k.scope === "hub" && k.scopes ? (k.scopes.length ? k.scopes.join(", ") : "no scopes") : SCOPE_TEXT[k.scope]} · last used {when(k.last_used_at)}
                 </span>
               </span>
               {k.source === "hub" ? (

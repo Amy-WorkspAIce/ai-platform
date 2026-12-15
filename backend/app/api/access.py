@@ -79,10 +79,26 @@ async def put_hub_account(request: Request, account_id: str, body: HubAccount) -
                                                     body.grants)  # fmt: skip
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    what = "status, models, providers and connectors"
-    if record["scope"] == "read-chats":
-        what += ", chats and memory"
-    return {"ok": True, "notes": [f"Read-only: {what}."]}
+    return {"ok": True, "notes": [f"The AI Platform has no scope {s}" for s in record["unknown"]]}
+
+
+me = APIRouter(dependencies=[Depends(require_api_key)])
+
+
+@me.get("/api/scopes")
+async def scopes() -> list[dict]:
+    """Everything a hub service account can be given (also in the app's manifest)."""
+    from app.scopes import SCOPES
+
+    return SCOPES.manifest()
+
+
+@me.get("/api/service-accounts/me")
+async def service_account_me(request: Request) -> dict:
+    """Who this key is and what it may do (``scopes`` null: not limited by scopes)."""
+    scopes = getattr(request.state, "scopes", None)
+    return {"username": getattr(request.state, "api_key_name", None), "app": "ai-platform",
+            "scopes": sorted(scopes) if scopes is not None else None}  # fmt: skip
 
 
 @hub_accounts.delete("/{account_id}", status_code=204)

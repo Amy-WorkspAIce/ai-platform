@@ -14,7 +14,7 @@ from pathlib import Path
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.api_keys import HUB_SCOPES, may_read
+from app.api_keys import HUB_SCOPES, hub_scopes
 from app.config import Settings
 
 log = logging.getLogger(__name__)
@@ -75,14 +75,9 @@ def require_api_key(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"The key '{record['name']}' can only use the OpenAI-compatible API (/v1).",
         )
-    if record["scope"] in HUB_SCOPES and not may_read(
-        record["scope"], request.method, request.url.path
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"'{record['name']}' is a read-only hub service account: it can read status, "
-            "models, providers and connectors"
-            + (", chats and memory" if record["scope"] == "read-chats" else "")
-            + ", and change nothing.",
-        )
     request.state.api_key_name = record["name"]
+    if record["scope"] in HUB_SCOPES:  # a hub service account: only what its scopes allow
+        from app.scopes import SCOPES
+
+        request.state.scopes = frozenset(hub_scopes(record))
+        SCOPES.check(request)

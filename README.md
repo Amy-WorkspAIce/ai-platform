@@ -90,6 +90,11 @@ call, and it can act on those apps through their APIs.
   LM Studio, or hosted APIs. Models from all of them appear in one list, as
   `provider/model`.
 - **Secure by default.** API key required, auto-generated on first start.
+- **Scopes for hub service accounts** (v0.21): every API route belongs to a scope
+  (`status:read`, `models:write`, `chat`, `agent`, `memory:read`...; the list is in
+  `amy-app.json` and `GET /api/scopes`). A bot the hub made only gets the scopes an admin
+  ticked; keys, tokens, backups and service accounts are never open to one, and a refusal names
+  the missing scope. Accounts from before keep what they could read.
 - **Runs anywhere.** Unraid template, Docker Compose, Docker Desktop (Windows/macOS), bare metal.
 
 ## Quick start

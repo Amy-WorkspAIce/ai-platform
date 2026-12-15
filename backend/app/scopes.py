@@ -1,0 +1,86 @@
+"""What the AI Platform's hub service accounts may be given (AMY-116): every API route belongs
+to a scope. Extra keys made in Settings > API keys stay as they are (full, or /v1 only)."""
+
+from amy_common.scopes import ANY, NEVER, PUBLIC, Scope, ScopeMap
+
+SCOPES = ScopeMap(
+    [
+        Scope("status:read", "Read status", "Version, hardware, what's running"),
+        Scope("models:read", "Read models", "Installed models, downloads, the catalog"),
+        Scope("providers:read", "Read providers", "Cloud providers (keys hidden)"),
+        Scope("connectors:read", "Read connectors", "Connected apps and their state"),
+        Scope("chats:read", "Read chats", "Conversations and folders"),
+        Scope("memory:read", "Read memory", "What Amy remembers"),
+        Scope("rules:read", "Read rules", "Rules and approval rules"),
+        Scope("media:read", "Read media", "Pictures, videos, audio and voices made here"),
+        Scope("settings:read", "Read settings", "Settings (tokens hidden)"),
+        Scope("models:write", "Manage models", "Download and delete models"),
+        Scope("chat", "Run models", "Use the models: chat completions, pictures, speech (/v1)"),
+        Scope("agent", "Agent mode", "Run Amy as an agent with tools, workspaces, approvals"),
+        Scope("chats:write", "Change chats", "Start, continue, rename and delete conversations"),
+        Scope("memory:write", "Change memory", "Add, change and forget memories"),
+        Scope("rules:write", "Change rules", "Add, change and remove rules"),
+        Scope("media:write", "Make media", "Upload and delete pictures, videos, audio, voices"),
+        Scope("connectors:write", "Manage connectors", "Turn connected apps on and off"),
+        Scope("providers:write", "Manage providers", "Add, change and remove cloud providers"),
+        Scope("settings:write", "Change settings", "Context, default models, web and voice"),
+    ],
+    [
+        # Keys, tokens, accounts and the whole data: never for a service account.
+        ("* /api/keys*", NEVER),
+        ("* /api/service-accounts/hub*", NEVER),
+        ("* /api/backup*", NEVER),
+        ("* /api/export*", NEVER),
+        ("* /api/settings/huggingface", NEVER),
+        ("* /api/settings/github*", NEVER),
+        ("GET /api/service-accounts/me", ANY),
+        ("GET /api/scopes", ANY),
+        ("GET /api/system", "status:read"),
+        ("GET /api/hardware", "status:read"),
+        ("GET /api/catalog*", "models:read"),
+        ("GET /api/models/*", "models:read"),
+        ("GET /v1/models", "models:read"),
+        ("* /api/models/*", "models:write"),
+        ("GET /api/providers", "providers:read"),
+        ("* /api/providers*", "providers:write"),
+        ("GET /api/connectors", "connectors:read"),
+        ("* /api/connectors/*", "connectors:write"),
+        ("GET /api/conversations*", "chats:read"),
+        ("GET /api/folders", "chats:read"),
+        ("* /api/conversations*", "chats:write"),
+        ("* /api/folders*", "chats:write"),
+        ("GET /api/memory", "memory:read"),
+        ("* /api/memory*", "memory:write"),
+        ("GET /api/rules", "rules:read"),
+        ("GET /api/approval-rules", "rules:read"),
+        ("* /api/rules*", "rules:write"),
+        ("* /api/approval-rules*", "rules:write"),
+        ("* /api/agent/*", "agent"),
+        ("* /api/workspaces*", "agent"),
+        ("GET /api/images*", "media:read"),
+        ("GET /api/videos*", "media:read"),
+        ("GET /api/audio*", "media:read"),
+        ("GET /api/voices*", "media:read"),
+        ("* /api/images*", "media:write"),
+        ("* /api/videos*", "media:write"),
+        ("* /api/audio*", "media:write"),
+        ("* /api/voices*", "media:write"),
+        ("POST /v1/*", "chat"),
+        ("GET /api/settings", "settings:read"),
+        ("* /api/settings*", "settings:write"),
+        ("GET /mcp", PUBLIC),
+    ],
+)
+
+# Hub accounts from before scopes: "read" and "read-chats" (AMY-115).
+OLD_HUB = {
+    "read": ["status:read", "models:read", "providers:read", "connectors:read"],
+    "read-chats": [
+        "status:read",
+        "models:read",
+        "providers:read",
+        "connectors:read",
+        "chats:read",
+        "memory:read",
+    ],  # fmt: skip
+}

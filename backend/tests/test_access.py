@@ -139,8 +139,8 @@ def test_saved_providers_survive_restart(tmp_path, monkeypatch):
         assert [p["name"] for p in c.get("/api/providers", headers=MAIN).json()] == ["vllm"]
 
 
-def test_hub_service_accounts_only_read(client, tmp_path):
-    """AMY-115: the hub pushes service accounts; they can read status but change nothing."""
+def test_hub_service_accounts_from_before_scopes_only_read(client, tmp_path):
+    """AMY-115 grants ({} and {"chats": true}) still mean what they did, now as scopes."""
     import hashlib
 
     key = "amy_" + "r" * 43
@@ -154,7 +154,7 @@ def test_hub_service_accounts_only_read(client, tmp_path):
     assert client.put("/api/service-accounts/hub/abc", json=body,
                       headers=bearer(other["key"])).status_code == 403  # fmt: skip
     put = client.put("/api/service-accounts/hub/abc", json=body, headers=MAIN)
-    assert put.status_code == 200 and "Read-only" in put.json()["notes"][0]
+    assert put.status_code == 200 and put.json()["notes"] == []
     assert key not in (tmp_path / "secrets" / "api_keys.json").read_text()
 
     me = bearer(key)
@@ -166,12 +166,14 @@ def test_hub_service_accounts_only_read(client, tmp_path):
                          ("POST", "/api/providers"), ("POST", "/v1/chat/completions"),
                          ("DELETE", "/api/connectors/x"), ("PUT", "/api/service-accounts/hub/abc")]:  # fmt: skip
         r = client.request(method, path, headers=me, json={})
-        assert r.status_code == 403 and "read-only" in r.json()["detail"], (method, path)
+        detail = r.json()["detail"]
+        assert r.status_code == 403 and ("scope" in detail or "can't" in detail), (method, path)
 
     # Listed in Settings > API keys, but removed only from the hub.
     listed = client.get("/api/keys", headers=MAIN).json()["keys"]
     hub = next(k for k in listed if k.get("source") == "hub")
-    assert hub["name"] == "Claude-Bot" and hub["scope"] == "read" and "hash" not in hub
+    assert hub["name"] == "Claude-Bot" and hub["scope"] == "hub" and "hash" not in hub
+    assert hub["scopes"] == ["connectors:read", "models:read", "providers:read", "status:read"]
     assert client.delete(f"/api/keys/{hub['id']}", headers=MAIN).status_code == 400
 
     # The chats grant adds conversations and memory, still read-only.
@@ -183,3 +185,32 @@ def test_hub_service_accounts_only_read(client, tmp_path):
 
     assert client.delete("/api/service-accounts/hub/abc", headers=MAIN).status_code == 204
     assert client.get("/api/system", headers=me).status_code == 401
+
+
+def test_hub_service_accounts_get_scopes(client):
+    """AMY-116: the hub grants scopes; each route needs its own, and a 403 names it."""
+    import hashlib
+    import json
+    from pathlib import Path
+
+    from app.scopes import SCOPES
+
+    assert SCOPES.uncovered(client.app) == []
+    manifest = json.loads((Path(__file__).parents[2] / "amy-app.json").read_text("utf-8"))
+    assert manifest["scopes"] == SCOPES.manifest()
+
+    key = "amy_" + "s" * 43
+    body = {"name": "Mem-Bot", "key_hash": hashlib.sha256(key.encode()).hexdigest(),
+            "grants": {"scopes": ["memory:read", "memory:write", "fly:write"]}}  # fmt: skip
+    put = client.put("/api/service-accounts/hub/m1", json=body, headers=MAIN)
+    assert put.json()["notes"] == ["The AI Platform has no scope fly:write"]
+    me = bearer(key)
+    assert client.get("/api/memory", headers=me).status_code == 200
+    r = client.post("/api/memory", headers=me, json={"text": "Likes tea"})
+    assert r.status_code not in (401, 403), r.text
+    r = client.get("/api/system", headers=me)
+    assert r.status_code == 403 and "status:read" in r.json()["detail"]
+    assert client.get("/api/keys", headers=me).status_code == 403
+    got = client.get("/api/service-accounts/me", headers=me).json()
+    assert got["scopes"] == ["memory:read", "memory:write"]
+    assert client.get("/api/service-accounts/me", headers=MAIN).json()["scopes"] is None

@@ -52,5 +52,121 @@
       "key_env": "AMY_API_KEY"
     }
   },
-  "key_env": "AMY_API_KEY"
+  "key_env": "AMY_API_KEY",
+  "scopes": [
+    {
+      "id": "status:read",
+      "label": "Read status",
+      "description": "Version, hardware, what's running",
+      "write": false
+    },
+    {
+      "id": "models:read",
+      "label": "Read models",
+      "description": "Installed models, downloads, the catalog",
+      "write": false
+    },
+    {
+      "id": "providers:read",
+      "label": "Read providers",
+      "description": "Cloud providers (keys hidden)",
+      "write": false
+    },
+    {
+      "id": "connectors:read",
+      "label": "Read connectors",
+      "description": "Connected apps and their state",
+      "write": false
+    },
+    {
+      "id": "chats:read",
+      "label": "Read chats",
+      "description": "Conversations and folders",
+      "write": false
+    },
+    {
+      "id": "memory:read",
+      "label": "Read memory",
+      "description": "What Amy remembers",
+      "write": false
+    },
+    {
+      "id": "rules:read",
+      "label": "Read rules",
+      "description": "Rules and approval rules",
+      "write": false
+    },
+    {
+      "id": "media:read",
+      "label": "Read media",
+      "description": "Pictures, videos, audio and voices made here",
+      "write": false
+    },
+    {
+      "id": "settings:read",
+      "label": "Read settings",
+      "description": "Settings (tokens hidden)",
+      "write": false
+    },
+    {
+      "id": "models:write",
+      "label": "Manage models",
+      "description": "Download and delete models",
+      "write": true
+    },
+    {
+      "id": "chat",
+      "label": "Run models",
+      "description": "Use the models: chat completions, pictures, speech (/v1)",
+      "write": true
+    },
+    {
+      "id": "agent",
+      "label": "Agent mode",
+      "description": "Run Amy as an agent with tools, workspaces, approvals",
+      "write": true
+    },
+    {
+      "id": "chats:write",
+      "label": "Change chats",
+      "description": "Start, continue, rename and delete conversations",
+      "write": true
+    },
+    {
+      "id": "memory:write",
+      "label": "Change memory",
+      "description": "Add, change and forget memories",
+      "write": true
+    },
+    {
+      "id": "rules:write",
+      "label": "Change rules",
+      "description": "Add, change and remove rules",
+      "write": true
+    },
+    {
+      "id": "media:write",
+      "label": "Make media",
+      "description": "Upload and delete pictures, videos, audio, voices",
+      "write": true
+    },
+    {
+      "id": "connectors:write",
+      "label": "Manage connectors",
+      "description": "Turn connected apps on and off",
+      "write": true
+    },
+    {
+      "id": "providers:write",
+      "label": "Manage providers",
+      "description": "Add, change and remove cloud providers",
+      "write": true
+    },
+    {
+      "id": "settings:write",
+      "label": "Change settings",
+      "description": "Context, default models, web and voice",
+      "write": true
+    }
+  ]
 }
