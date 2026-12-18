@@ -168,5 +168,9 @@
       "description": "Context, default models, web and voice",
       "write": true
     }
-  ]
+  ],
+  "identity_env": "AMY_HUB_SECRET",
+  "acts_for_people": {
+    "url_env": "AMY_HUB_URL"
+  }
 }

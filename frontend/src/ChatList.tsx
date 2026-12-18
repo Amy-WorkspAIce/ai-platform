@@ -13,7 +13,7 @@ type Props = {
   onChanged: () => void;
   onDeleted: (id: string) => void;
   onError: (e: unknown) => void;
-  onOpenRules: (folderId: string) => void;
+  onOpenRules?: (folderId: string) => void;
 };
 
 
@@ -146,9 +146,11 @@ export function ChatList({ api, conversations, folders, activeId, onOpen, onNewC
                 <button aria-label="New chat in folder" title="New chat in this folder" onClick={() => onNewChat(f.id)}>
                   +
                 </button>
-                <button aria-label="Folder rules" title="Rules for this folder" onClick={() => onOpenRules(f.id)}>
-                  <Icon name="rules" size={14} />
-                </button>
+                {onOpenRules && (
+                  <button aria-label="Folder rules" title="Rules for this folder" onClick={() => onOpenRules(f.id)}>
+                    <Icon name="rules" size={14} />
+                  </button>
+                )}
                 <button aria-label="Rename folder" title="Rename" onClick={() => void renameFolder(f)}>
                   <Icon name="edit" size={14} />
                 </button>

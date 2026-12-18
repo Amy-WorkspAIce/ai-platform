@@ -11,6 +11,7 @@ import os
 import secrets
 from pathlib import Path
 
+from amy_common.identity import SERVICE, use
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -48,7 +49,7 @@ def _write_private(path: Path, content: str) -> None:
         f.write(content)
 
 
-def require_api_key(
+async def require_api_key(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> None:
@@ -59,12 +60,21 @@ def require_api_key(
         detail="Missing or invalid API key",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    use(SERVICE)
     if credentials is None:
         raise unauthorized
     given = credentials.credentials
     expected: str = request.app.state.api_key
     if hmac.compare_digest(given.encode(), expected.encode()):
         request.state.api_key_name = "main"
+        return
+    accounts = getattr(request.app.state, "accounts", None)
+    someone = accounts.people.actor(given) if accounts is not None else None
+    if someone is not None:
+        request.state.api_key_name = someone.username
+        request.state.actor = someone
+        use(someone)
+        accounts.check(request)
         return
     keys = getattr(request.app.state, "api_keys", None)
     record = keys.check(given) if keys is not None else None

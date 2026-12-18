@@ -18,6 +18,11 @@ call, and it can act on those apps through their APIs.
 
 ## Features
 
+- **Accounts (v0.23).** Open it from Home or the Admin Dashboard and you're signed in as
+  yourself: your own chats, folders, memories and library. Members chat (with web search,
+  memory and the connected apps); admins also manage models, settings, keys, voices, rules
+  and agent mode. When Amy uses Tasks, Docs, Sheets or Slides for you, she does it as you, so
+  she only sees and changes what you can. Chats from before accounts belong to the owner.
 - **One conversation does everything.** Ask in chat and Amy delegates: "generate a photo of
   a cabin in the snow" → an image appears; "make it nighttime" → it edits that image;
   "turn it into a short video" → a clip renders in the background; "read that aloud" → audio.

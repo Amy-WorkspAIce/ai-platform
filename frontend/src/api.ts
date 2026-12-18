@@ -19,13 +19,33 @@ function storageSet(key: string, value: string): void {
 
 export const getApiKey = () => storageGet(KEY_STORAGE);
 export const setApiKey = (key: string) => storageSet(KEY_STORAGE, key);
-/** The hub's Open button signs you in by passing the key after "#amy-key=" (the part of a URL
- * browsers never send to the server). Save it and clean it out of the address bar. */
-export function takeKeyFromUrl(): void {
-  const match = window.location.hash.match(/amy-key=([^&]+)/);
-  if (!match) return;
-  setApiKey(decodeURIComponent(match[1]));
+/** The hub's Open button (or Home) signs you in after "#" (the part of a URL browsers never
+ * send to the server): "amy-id=" a short-lived token naming you, exchanged here for a session,
+ * or "amy-key=" the app's key (older hubs). Cleaned out of the address bar either way.
+ * Returns an error to show, or "". */
+export async function takeKeyFromUrl(): Promise<string> {
+  const hash = window.location.hash;
+  const id = hash.match(/amy-id=([^&]+)/);
+  const key = hash.match(/amy-key=([^&]+)/);
+  if (!id && !key) return "";
   history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (key) {
+    setApiKey(decodeURIComponent(key[1]));
+    return "";
+  }
+  try {
+    const resp = await fetch("/api/auth/hub", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: decodeURIComponent(id![1]) }),
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) return `Couldn't sign you in: ${body.detail ?? resp.statusText}. Open it again from Home.`;
+    setApiKey(body.session);
+    return "";
+  } catch {
+    return "Couldn't sign you in. Open it again from Home.";
+  }
 }
 
 export const getPref = (name: string) => storageGet(`amy.${name}`);
@@ -69,6 +89,8 @@ export class Api {
     return body.data;
   }
 
+  whoAmI = () => this.request<{ accounts: boolean; me: { username: string; admin: boolean } | null }>("/api/system");
+  signOut = () => this.raw("/api/auth/sign-out", { method: "POST" }).catch(() => undefined);
   conversations = () => this.request<Conversation[]>("/api/conversations");
   conversation = (id: string) => this.request<ConversationDetail>(`/api/conversations/${id}`);
   /** Remove a user message (counted from 0 among the chat's user messages) and everything after it. */

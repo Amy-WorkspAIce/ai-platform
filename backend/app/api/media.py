@@ -122,7 +122,7 @@ def list_images(request: Request) -> list[dict]:
 @api.get("/images/{image_id}")
 def get_image(request: Request, image_id: str) -> FileResponse:
     path = studio.image_path(request.app, image_id)
-    if path is None:
+    if path is None or not request.app.state.db.owns("images", image_id):
         raise HTTPException(404, "Image not found")
     return FileResponse(path)
 
@@ -181,7 +181,8 @@ def list_videos(request: Request) -> list[dict]:
 @api.get("/videos/{video_id}")
 def get_video(request: Request, video_id: str) -> FileResponse:
     path = studio.data_dir(request.app, "videos") / f"{video_id}.mp4"
-    if not video_id.isalnum() or not path.exists():
+    mine = video_id.isalnum() and request.app.state.db.owns("videos", video_id)
+    if not mine or not path.exists():
         raise HTTPException(404, "Video not found")
     return FileResponse(path, media_type="video/mp4")
 
@@ -527,7 +528,8 @@ def list_audio(request: Request) -> list[dict]:
 @api.get("/audio/{audio_id}")
 def get_audio(request: Request, audio_id: str) -> FileResponse:
     path = studio.data_dir(request.app, "audio") / f"{audio_id}.wav"
-    if not audio_id.isalnum() or not path.exists():
+    mine = audio_id.isalnum() and request.app.state.db.owns("audio", audio_id)
+    if not mine or not path.exists():
         raise HTTPException(404, "Audio not found")
     return FileResponse(path, media_type="audio/wav")
 

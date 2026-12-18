@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from app import connectors, context, github_app, memory, routing
 from app import rules as rulesets
+from app.accounts import admins_only, is_member
 from app.agent import ModelError, history_with_ids, run_agent
 from app.db import Database
 from app.security import require_api_key
@@ -174,6 +175,10 @@ def system_prompt(
 @router.post("/agent/chat")
 async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingResponse:
     state = request.app.state
+    if req.mode == "agent":
+        admins_only("use agent mode (it runs commands on the server)")
+    if is_member():
+        req.auto_approve = False
     db: Database = state.db
     model, purpose = req.model, None
     if req.model == routing.AUTO:
@@ -400,6 +405,8 @@ async def approve(request: Request, run_id: str, body: ApprovalRequest) -> dict:
     run = request.app.state.agent_runs.get(run_id)
     if run is None:
         raise HTTPException(404, "Run not found (it may have finished)")
+    if body.always:
+        admins_only("add always-allow rules")
     try:
         ok = run.resolve(body.call_id, body.approve, body.always, body.rule, body.scope)
     except ValueError as exc:

@@ -674,3 +674,14 @@ html.is-dragging, html.is-dragging * { cursor: grabbing !important; -webkit-user
 .drag-ghost { box-shadow: var(--shadow-pop); outline: 1px solid var(--magenta); }
 [data-drop-over] { outline: 2px dashed var(--magenta); outline-offset: -2px; }
 html.is-dragging * { scroll-snap-type: none !important; }
+
+.signed-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line, rgba(127, 127, 127, 0.2));
+  font-size: 13px;
+}

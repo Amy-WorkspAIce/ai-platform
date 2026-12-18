@@ -35,7 +35,8 @@ type Props = {
   onSaved: (id: string) => void;
   /** Switch to another chat (e.g. one made with "New chat from here"). */
   onOpenChat?: (id: string) => void;
-  onBrowseModels: () => void;
+  onBrowseModels?: () => void;
+  canUseAgent?: boolean;
   onOpenRules?: (scope: string) => void;
 };
 
@@ -206,6 +207,7 @@ export function ChatView({
   onOpenChat,
   onBrowseModels,
   onOpenRules,
+  canUseAgent = true,
 }: Props) {
   const [model, setModel] = useState("");
   const [items, setItems] = useState<Item[]>([]);
@@ -213,7 +215,7 @@ export function ChatView({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(!!conversationId);
   const [error, setError] = useState("");
-  const [mode, setMode] = useState<Mode>((getPref("mode") as Mode) || "chat");
+  const [mode, setMode] = useState<Mode>(canUseAgent ? (getPref("mode") as Mode) || "chat" : "chat");
   const [pendingImages, setPendingImages] = useState<{ id: string; name: string }[]>([]);
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -277,7 +279,7 @@ export function ChatView({
         if (cancelled) return;
         setItems(itemsFrom(c.messages));
         if (c.model) setModel(c.model);
-        if (c.settings?.mode) setMode(c.settings.mode);
+        if (c.settings?.mode && (canUseAgent || c.settings.mode === "chat")) setMode(c.settings.mode);
         if (c.settings?.workspace) setWorkspace(c.settings.workspace);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
@@ -518,7 +520,7 @@ export function ChatView({
 
   const toolbar = (
     <div className="chat-toolbar">
-      <div className="segmented small">
+      <div className="segmented small" hidden={!canUseAgent}>
         {(["chat", "agent"] as Mode[]).map((m) => (
           <button
             key={m}
@@ -698,9 +700,13 @@ export function ChatView({
                 You don't have any chat models yet. Amy can check your hardware and suggest models that will run
                 well on it.
               </p>
-              <button className="primary" onClick={onBrowseModels}>
-                Find a model for my hardware
-              </button>
+              {onBrowseModels ? (
+                <button className="primary" onClick={onBrowseModels}>
+                  Find a model for my hardware
+                </button>
+              ) : (
+                <p className="muted">Ask an admin to add a chat model.</p>
+              )}
             </div>
           ) : (
             composer

@@ -32,6 +32,7 @@ SCOPES = ScopeMap(
         ("* /api/export*", NEVER),
         ("* /api/settings/huggingface", NEVER),
         ("* /api/settings/github*", NEVER),
+        ("POST /api/auth/*", PUBLIC),
         ("GET /api/service-accounts/me", ANY),
         ("GET /api/scopes", ANY),
         ("GET /api/system", "status:read"),

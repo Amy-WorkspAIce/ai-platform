@@ -8,6 +8,7 @@ import json
 import sqlite3
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -73,7 +74,7 @@ CREATE TABLE IF NOT EXISTS images (
 CREATE TABLE IF NOT EXISTS voices (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    kind TEXT NOT NULL,           -- 'clone' (a recorded sample) or 'design' (described)
+    kind TEXT NOT NULL,
     description TEXT,
     transcript TEXT,
     seconds REAL,
@@ -83,39 +84,39 @@ CREATE TABLE IF NOT EXISTS rules (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     text TEXT NOT NULL,
-    scope TEXT NOT NULL DEFAULT 'global',  -- global, folder:<id> or workspace:<name>
-    applies TEXT NOT NULL DEFAULT 'always',  -- always, chat or agent
+    scope TEXT NOT NULL DEFAULT 'global',
+    applies TEXT NOT NULL DEFAULT 'always',
     enabled INTEGER NOT NULL DEFAULT 1,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rules_scope ON rules(scope);
--- What memory did in each chat: facts remembered, updated or removed there, failed updates,
--- and facts from earlier chats recalled into it (once each).
+
+
 CREATE TABLE IF NOT EXISTS memory_log (
     id TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    action TEXT NOT NULL,  -- remembered, updated, removed, failed or recalled
+    action TEXT NOT NULL,
     text TEXT NOT NULL,
     memory_id TEXT,
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS memory_log_by_conversation ON memory_log(conversation_id, created_at);
--- Other models a chat handed work to (app.subagents).
+
 CREATE TABLE IF NOT EXISTS subagents (
     id TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL,  -- ask (another chat model), image, video or speech
+    kind TEXT NOT NULL,
     model TEXT NOT NULL,
     task TEXT NOT NULL,
-    status TEXT NOT NULL,  -- running, done, failed or stopped
+    status TEXT NOT NULL,
     result TEXT,
     started_at REAL NOT NULL,
     finished_at REAL
 );
 CREATE INDEX IF NOT EXISTS subagents_by_conversation ON subagents(conversation_id, started_at);
--- Rules from a wider scope turned off in a narrower one (a global rule off in one folder).
--- Apps (MCP servers) whose tools chat can use (app.connectors).
+
+
 CREATE TABLE IF NOT EXISTS connectors (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -125,15 +126,15 @@ CREATE TABLE IF NOT EXISTS connectors (
     source TEXT NOT NULL DEFAULT 'user',
     created_at REAL NOT NULL
 );
--- "Always allow" rules for agent actions (app.approvals).
+
 CREATE TABLE IF NOT EXISTS approval_rules (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,  -- command, file or tool
+    kind TEXT NOT NULL,
     tool TEXT NOT NULL,
     program TEXT,
     subcommand TEXT,
     path_prefix TEXT,
-    scope TEXT NOT NULL DEFAULT 'global',  -- global or workspace:<name>
+    scope TEXT NOT NULL DEFAULT 'global',
     created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS rule_exclusions (
@@ -156,12 +157,26 @@ MIGRATIONS = [
     ("conversations", "summary_upto", "TEXT"),
     ("voices", "source", "TEXT"),
     ("voices", "credit", "TEXT"),
+    ("conversations", "owner", "TEXT NOT NULL DEFAULT ''"),
+    ("folders", "owner", "TEXT NOT NULL DEFAULT ''"),
+    ("images", "owner", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "owner", "TEXT NOT NULL DEFAULT ''"),
+    ("audio", "owner", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
+def nobody() -> tuple[str, bool]:
+    return "", True
+
+
 class Database:
-    def __init__(self, path: Path):
+    """Chats, folders, media and memories belong to a person: ``owner`` is their account name,
+    or '' for the install's owner (and everything from before accounts). ``who`` says whose
+    request this is and whether it's the app's key, which may open any file by id."""
+
+    def __init__(self, path: Path, who: Callable[[], tuple[str, bool]] = nobody):
         self.path = path
+        self.who = who
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
@@ -186,10 +201,24 @@ class Database:
         finally:
             conn.close()
 
+    def me(self) -> str:
+        return self.who()[0]
+
+    def memory_user(self) -> str:
+        return self.me() or "default"
+
+    def owns(self, table: str, item_id: str) -> bool:
+        """The item belongs to this request's person (the app's key may open anything)."""
+        owner, key = self.who()
+        with self.connect() as db:
+            row = db.execute(f"SELECT owner FROM {table} WHERE id = ?", (item_id,)).fetchone()  # noqa: S608
+        return row is not None and (key or row["owner"] == owner)
+
     def list_conversations(self, limit: int = 200) -> list[dict]:
         with self.connect() as db:
             rows = db.execute(
-                "SELECT * FROM conversations ORDER BY updated_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM conversations WHERE owner = ? ORDER BY updated_at DESC LIMIT ?",
+                (self.me(), limit),
             ).fetchall()
         return [_conv(r) for r in rows]
 
@@ -204,18 +233,21 @@ class Database:
             "created_at": now,
             "updated_at": now,
             "settings": json.dumps(settings or {}),
+            "owner": self.me(),
         }
         with self.connect() as db:
             db.execute(
-                "INSERT INTO conversations (id, title, model, created_at, updated_at, settings) "
-                "VALUES (:id, :title, :model, :created_at, :updated_at, :settings)",
+                "INSERT INTO conversations (id, title, model, created_at, updated_at, settings, "
+                "owner) VALUES (:id, :title, :model, :created_at, :updated_at, :settings, :owner)",
                 conv,
             )
         return conv | {"settings": settings or {}}
 
     def get_conversation(self, conv_id: str) -> dict | None:
         with self.connect() as db:
-            row = db.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
+            row = db.execute(
+                "SELECT * FROM conversations WHERE id = ? AND owner = ?", (conv_id, self.me())
+            ).fetchone()
             if row is None:
                 return None
             messages = db.execute(
@@ -239,14 +271,20 @@ class Database:
             sets = ", ".join(f"{k} = :{k}" for k in allowed)
             with self.connect() as db:
                 db.execute(
-                    f"UPDATE conversations SET {sets}, updated_at = :now WHERE id = :id",  # noqa: S608
-                    allowed | {"id": conv_id, "now": time.time()},
+                    f"UPDATE conversations SET {sets}, updated_at = :now "  # noqa: S608
+                    "WHERE id = :id AND owner = :owner",
+                    allowed | {"id": conv_id, "now": time.time(), "owner": self.me()},
                 )
         return self.get_conversation(conv_id)
 
     def delete_conversation(self, conv_id: str) -> bool:
         with self.connect() as db:
-            return db.execute("DELETE FROM conversations WHERE id = ?", (conv_id,)).rowcount > 0
+            return (
+                db.execute(
+                    "DELETE FROM conversations WHERE id = ? AND owner = ?", (conv_id, self.me())
+                ).rowcount
+                > 0
+            )
 
     def add_message(
         self,
@@ -269,7 +307,9 @@ class Database:
             "meta": json.dumps(meta) if meta else None,
         }
         with self.connect() as db:
-            if not db.execute("SELECT 1 FROM conversations WHERE id = ?", (conv_id,)).fetchone():
+            if not db.execute(
+                "SELECT 1 FROM conversations WHERE id = ? AND owner = ?", (conv_id, self.me())
+            ).fetchone():
                 return None
             db.execute(
                 "INSERT INTO messages (id, conversation_id, role, content, reasoning, model, "
@@ -317,7 +357,9 @@ class Database:
         message's turn (its replies and tool steps included), in the same folder, with the
         same model and settings. Returns the new conversation, or None."""
         with self.connect() as db:
-            src = db.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
+            src = db.execute(
+                "SELECT * FROM conversations WHERE id = ? AND owner = ?", (conv_id, self.me())
+            ).fetchone()
             rows, users = self._turn_rows(db, conv_id) if src else ([], [])
             if not 0 <= user_index < len(users):
                 return None
@@ -328,8 +370,17 @@ class Database:
             title = src["title"] if len(src["title"]) <= 190 else src["title"][:190]
             db.execute(
                 "INSERT INTO conversations (id, title, model, created_at, updated_at, settings, "
-                "folder_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (new, f"{title} (copy)", src["model"], now, now, src["settings"], src["folder_id"]),
+                "folder_id, owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    new,
+                    f"{title} (copy)",
+                    src["model"],
+                    now,
+                    now,
+                    src["settings"],
+                    src["folder_id"],
+                    src["owner"],
+                ),  # fmt: skip
             )
             mapping: dict[str, str] = {}
             for r in copied:
@@ -354,23 +405,30 @@ class Database:
             "prompt": prompt,
             "params": json.dumps(params),
             "created_at": time.time(),
+            "owner": self.me(),
         }
         with self.connect() as db:
             db.execute(
-                "INSERT INTO images VALUES (:id, :model, :prompt, :params, :created_at)", row
+                "INSERT INTO images (id, model, prompt, params, created_at, owner) "
+                "VALUES (:id, :model, :prompt, :params, :created_at, :owner)",
+                row,
             )
         return row | {"params": params}
 
     def list_images(self, limit: int = 200) -> list[dict]:
         with self.connect() as db:
             rows = db.execute(
-                "SELECT * FROM images ORDER BY created_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM images WHERE owner = ? ORDER BY created_at DESC LIMIT ?",
+                (self.me(), limit),
             ).fetchall()
         return [dict(r) | {"params": json.loads(r["params"])} for r in rows]
 
     def delete_image(self, image_id: str) -> bool:
         with self.connect() as db:
-            return db.execute("DELETE FROM images WHERE id = ?", (image_id,)).rowcount > 0
+            gone = db.execute(
+                "DELETE FROM images WHERE id = ? AND owner = ?", (image_id, self.me())
+            )
+            return gone.rowcount > 0
 
     def add_video(self, video_id: str, model: str, prompt: str, params: dict) -> dict:
         row = {
@@ -379,23 +437,30 @@ class Database:
             "prompt": prompt,
             "params": json.dumps(params),
             "created_at": time.time(),
+            "owner": self.me(),
         }
         with self.connect() as db:
             db.execute(
-                "INSERT INTO videos VALUES (:id, :model, :prompt, :params, :created_at)", row
+                "INSERT INTO videos (id, model, prompt, params, created_at, owner) "
+                "VALUES (:id, :model, :prompt, :params, :created_at, :owner)",
+                row,
             )
         return row | {"params": params}
 
     def list_videos(self, limit: int = 200) -> list[dict]:
         with self.connect() as db:
             rows = db.execute(
-                "SELECT * FROM videos ORDER BY created_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM videos WHERE owner = ? ORDER BY created_at DESC LIMIT ?",
+                (self.me(), limit),
             ).fetchall()
         return [dict(r) | {"params": json.loads(r["params"])} for r in rows]
 
     def delete_video(self, video_id: str) -> bool:
         with self.connect() as db:
-            return db.execute("DELETE FROM videos WHERE id = ?", (video_id,)).rowcount > 0
+            gone = db.execute(
+                "DELETE FROM videos WHERE id = ? AND owner = ?", (video_id, self.me())
+            )
+            return gone.rowcount > 0
 
     def add_audio(self, audio_id: str, model: str, text: str, params: dict) -> dict:
         row = {
@@ -404,21 +469,28 @@ class Database:
             "text": text,
             "params": json.dumps(params),
             "created_at": time.time(),
+            "owner": self.me(),
         }
         with self.connect() as db:
-            db.execute("INSERT INTO audio VALUES (:id, :model, :text, :params, :created_at)", row)
+            db.execute(
+                "INSERT INTO audio (id, model, text, params, created_at, owner) "
+                "VALUES (:id, :model, :text, :params, :created_at, :owner)",
+                row,
+            )
         return row | {"params": params}
 
     def list_audio(self, limit: int = 200) -> list[dict]:
         with self.connect() as db:
             rows = db.execute(
-                "SELECT * FROM audio ORDER BY created_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM audio WHERE owner = ? ORDER BY created_at DESC LIMIT ?",
+                (self.me(), limit),
             ).fetchall()
         return [dict(r) | {"params": json.loads(r["params"])} for r in rows]
 
     def delete_audio(self, audio_id: str) -> bool:
         with self.connect() as db:
-            return db.execute("DELETE FROM audio WHERE id = ?", (audio_id,)).rowcount > 0
+            gone = db.execute("DELETE FROM audio WHERE id = ? AND owner = ?", (audio_id, self.me()))
+            return gone.rowcount > 0
 
     def add_voice(
         self,
@@ -475,23 +547,30 @@ class Database:
 
     def list_folders(self) -> list[dict]:
         with self.connect() as db:
-            rows = db.execute("SELECT * FROM folders ORDER BY position, created_at").fetchall()
+            rows = db.execute(
+                "SELECT * FROM folders WHERE owner = ? ORDER BY position, created_at", (self.me(),)
+            ).fetchall()
         return [dict(r) | {"collapsed": bool(r["collapsed"])} for r in rows]
 
     def create_folder(self, name: str) -> dict:
         with self.connect() as db:
-            pos = db.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM folders").fetchone()[0]
+            pos = db.execute(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM folders WHERE owner = ?", (self.me(),)
+            ).fetchone()[0]
             row = {
                 "id": new_id(),
                 "name": name,
                 "position": pos,
                 "collapsed": 0,
                 "created_at": time.time(),
+                "owner": self.me(),
             }
             db.execute(
-                "INSERT INTO folders VALUES (:id, :name, :position, :collapsed, :created_at)", row
+                "INSERT INTO folders (id, name, position, collapsed, created_at, owner) "
+                "VALUES (:id, :name, :position, :collapsed, :created_at, :owner)",
+                row,
             )
-        return row | {"collapsed": False}
+        return {k: v for k, v in row.items() if k != "owner"} | {"collapsed": False}
 
     def update_folder(self, folder_id: str, **fields) -> dict | None:
         allowed = {
@@ -502,6 +581,11 @@ class Database:
         if "collapsed" in allowed:
             allowed["collapsed"] = int(bool(allowed["collapsed"]))
         with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM folders WHERE id = ? AND owner = ?", (folder_id, self.me())
+            ).fetchone()
+            if row is None:
+                return None
             if allowed:
                 sets = ", ".join(f"{k} = :{k}" for k in allowed)
                 db.execute(f"UPDATE folders SET {sets} WHERE id = :id", allowed | {"id": folder_id})  # noqa: S608
@@ -511,6 +595,10 @@ class Database:
     def delete_folder(self, folder_id: str) -> bool:
         """Delete a folder; its chats are kept (unfiled)."""
         with self.connect() as db:
+            if not db.execute(
+                "SELECT 1 FROM folders WHERE id = ? AND owner = ?", (folder_id, self.me())
+            ).fetchone():
+                return False
             db.execute(
                 "UPDATE conversations SET folder_id = NULL WHERE folder_id = ?", (folder_id,)
             )
@@ -596,10 +684,11 @@ class Database:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def list_memories(self, user_id: str = "default") -> list[dict]:
+    def list_memories(self, user_id: str | None = None) -> list[dict]:
         with self.connect() as db:
             rows = db.execute(
-                "SELECT * FROM memories WHERE user_id = ? ORDER BY updated_at DESC", (user_id,)
+                "SELECT * FROM memories WHERE user_id = ? ORDER BY updated_at DESC",
+                (user_id or self.memory_user(),),
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -610,12 +699,12 @@ class Database:
         source: str | None = None,
         embedding: bytes | None = None,
         embedding_model: str | None = None,
-        user_id: str = "default",
+        user_id: str | None = None,
     ) -> dict:
         now = time.time()
         row = {
             "id": new_id(),
-            "user_id": user_id,
+            "user_id": user_id or self.memory_user(),
             "text": text,
             "category": category,
             "source_conversation_id": source,
@@ -645,9 +734,12 @@ class Database:
         with self.connect() as db:
             if allowed:
                 sets = ", ".join(f"{k} = :{k}" for k in allowed)
-                query = f"UPDATE memories SET {sets} WHERE id = :id"  # noqa: S608
-                db.execute(query, allowed | {"id": memory_id})
-            row = db.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
+                query = f"UPDATE memories SET {sets} WHERE id = :id AND user_id = :who"  # noqa: S608
+                db.execute(query, allowed | {"id": memory_id, "who": self.memory_user()})
+            row = db.execute(
+                "SELECT * FROM memories WHERE id = ? AND user_id = ?",
+                (memory_id, self.memory_user()),
+            ).fetchone()
         return dict(row) if row else None
 
     def touch_memories(self, ids: list[str]) -> None:
@@ -660,11 +752,16 @@ class Database:
 
     def delete_memory(self, memory_id: str) -> bool:
         with self.connect() as db:
-            return db.execute("DELETE FROM memories WHERE id = ?", (memory_id,)).rowcount > 0
+            gone = db.execute(
+                "DELETE FROM memories WHERE id = ? AND user_id = ?",
+                (memory_id, self.memory_user()),
+            )
+            return gone.rowcount > 0
 
-    def delete_all_memories(self, user_id: str = "default") -> int:
+    def delete_all_memories(self, user_id: str | None = None) -> int:
         with self.connect() as db:
-            return db.execute("DELETE FROM memories WHERE user_id = ?", (user_id,)).rowcount
+            who = user_id or self.memory_user()
+            return db.execute("DELETE FROM memories WHERE user_id = ?", (who,)).rowcount
 
     def list_connectors(self) -> list[dict]:
         with self.connect() as db:

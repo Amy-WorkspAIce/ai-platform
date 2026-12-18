@@ -14,13 +14,14 @@ import { RulesView } from "./views/RulesView";
 
 export type View = "chat" | "library" | "memory" | "models" | "voices" | "rules" | "settings";
 
-export function App() {
+export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
   const api = useMemo(() => new Api(key), [key]);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(signInError);
+  const [me, setMe] = useState<{ username: string; admin: boolean } | null>(null);
   const [view, setView] = useState<View>("chat");
   const [rulesScope, setRulesScope] = useState("global");
   const [chat, setChat] = useState<{ key: number; id: string | null; folderId: string | null }>({
@@ -39,10 +40,12 @@ export function App() {
   }, []);
 
   const logout = useCallback(() => {
+    void api.signOut();
     setApiKey("");
+    setMe(null);
     setKey("");
     setModels(null);
-  }, []);
+  }, [api]);
 
   const handleError = useCallback(
     (e: unknown) => {
@@ -51,6 +54,18 @@ export function App() {
     },
     [logout],
   );
+
+  useEffect(() => {
+    if (!key) return;
+    api
+      .whoAmI()
+      .then((s) => setMe(s.me))
+      .catch(() => undefined);
+  }, [key, api]);
+  const admin = !me || me.admin;
+  const views: View[] = admin
+    ? ["chat", "library", "memory", "models", "voices", "rules", "settings"]
+    : ["chat", "library", "memory"];
 
   const refreshModels = useCallback(async () => {
     try {
@@ -121,7 +136,7 @@ export function App() {
           + New chat
         </button>
         <nav>
-          {(["chat", "library", "memory", "models", "voices", "rules", "settings"] as View[]).map((v) => (
+          {views.map((v) => (
             <button key={v} className={view === v ? "active" : ""} onClick={() => go(v)}>
               {v[0].toUpperCase() + v.slice(1)}
             </button>
@@ -137,8 +152,16 @@ export function App() {
           onChanged={refreshConversations}
           onDeleted={(id) => chat.id === id && openChat(null)}
           onError={handleError}
-          onOpenRules={(folderId) => openRules(`folder:${folderId}`)}
+          onOpenRules={admin ? (folderId) => openRules(`folder:${folderId}`) : undefined}
         />
+        {me && (
+          <div className="signed-in">
+            <span title={me.admin ? "Admin" : "Member"}>{me.username}</span>
+            <button className="link small" onClick={logout}>
+              Sign out
+            </button>
+          </div>
+        )}
       </aside>
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
       <div className="main">
@@ -169,8 +192,9 @@ export function App() {
               openChat(id);
               void refreshConversations();
             }}
-            onBrowseModels={() => go("models")}
-            onOpenRules={openRules}
+            onBrowseModels={admin ? () => go("models") : undefined}
+            onOpenRules={admin ? openRules : undefined}
+            canUseAgent={admin}
           />
         )}
         {view === "rules" && <RulesView key={rulesScope} api={api} folders={folders} initialScope={rulesScope} />}

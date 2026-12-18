@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from amy_common.backup import apply_pending_restore, backup_router
+from amy_common.people import People
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -13,6 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__, backup_export, hardware
+from app.accounts import Accounts
 from app.agent import RunRegistry
 from app.api import (
     access,
@@ -87,7 +89,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.data_dir, settings.hf_token, settings.github_token
     )
     app.state.agent_runs = RunRegistry()
-    app.state.db = Database(settings.data_dir / "amy.db")
+    app.state.people = People(settings.data_dir / "accounts.db", settings.hub_secret,
+                              "ai-platform", "AI Platform", "aip_")  # fmt: skip
+    app.state.accounts = Accounts(
+        app.state.people, settings.hub_url, app.state.api_key, lambda: app.state.http
+    )
+    app.state.db = Database(settings.data_dir / "amy.db", who=app.state.accounts.owner_key)
     app.state.approval_rules = ApprovalRules(app.state.db)
     app.state.connectors = Connectors(app.state)
     app.state.engines = EngineManager(
@@ -112,6 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         backup_router(settings.data_dir, "ai-platform", __version__,
                       exporter=backup_export.exporter(app.state.db), exclude=backup_export.EXCLUDE)
     )  # fmt: skip
+    app.include_router(app.state.people.router())
     app.include_router(system.public)
     app.include_router(system.router)
     app.include_router(models.router)

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from app import github_app
+from app.accounts import is_member
 from app.mcp_client import McpClient, McpError, result_text
 from app.tools import Tool
 from app.tools.workspace import ToolError
@@ -58,6 +59,17 @@ class Connectors:
     def client(self, connector: dict, timeout: float = CALL_TIMEOUT) -> McpClient:
         return McpClient(connector["url"], connector.get("api_key"), self.http, timeout)
 
+    async def as_person(self, connector: dict) -> McpClient:
+        """A client that calls the app as the person Amy is helping (the suite's apps), so
+        the app applies their own access; the connector's key otherwise."""
+        accounts = getattr(self.state, "accounts", None)
+        if accounts is None or connector.get("source") != "hub":
+            return self.client(connector)
+        token = await accounts.token_for(connector["id"])
+        if token is None:
+            return self.client(connector)
+        return McpClient(connector["url"], token, self.http, CALL_TIMEOUT)
+
     async def refresh(self, connector: dict, force: bool = False) -> Status:
         """The connector's tools, from the cache unless it's stale (or ``force``)."""
         cid = connector["id"]
@@ -80,7 +92,11 @@ class Connectors:
 
     async def for_chat(self) -> list["ChatApp"]:
         """Every enabled connector that answered, with its tools (all closed; see choose_open)."""
-        enabled = [c for c in self.db.list_connectors() if c["enabled"]]
+        member = is_member()
+        enabled = [
+            c for c in self.db.list_connectors()
+            if c["enabled"] and (not member or c.get("source") == "hub")
+        ]  # fmt: skip
         statuses = await asyncio.gather(*(self.refresh(c) for c in enabled))
         apps = [
             ChatApp(
@@ -94,7 +110,13 @@ class Connectors:
         ]
         us = getattr(self.state, "user_settings", None)
         auth = us.github() if us else None
-        if auth and auth.token and us.github_enabled and github_app.ID not in {a.id for a in apps}:
+        if (
+            not member
+            and auth
+            and auth.token
+            and us.github_enabled
+            and github_app.ID not in {a.id for a in apps}
+        ):
             tools = github_app.github_tools(lambda: us.github().token, self.http)
             apps.append(
                 ChatApp(
@@ -118,7 +140,9 @@ class Connectors:
 
         async def run(args: dict) -> str:
             try:
-                result = await self.client(connector).call_tool(remote, args)
+                result = await (await self.as_person(connector)).call_tool(remote, args)
+            except PermissionError as exc:
+                raise ToolError(str(exc)) from exc
             except McpError as exc:
                 raise ToolError(f"{connector['name']}: {exc}") from exc
             text = result_text(result)

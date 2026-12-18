@@ -1,6 +1,6 @@
 [project]
 name = "amy-ai-platform"
-version = "0.22.0"
+version = "0.23.0"
 description = "Self-hosted AI platform: model hosting, OpenAI-compatible API, and connectors for the Amy WorkspAIce suite."
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ dependencies = [
     "trafilatura>=2.0",
     "pypdf>=5.0",
     "uv>=0.5",
-    "amy-common @ https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.4.0.tar.gz",
+    "amy-common @ https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.9.0.tar.gz",
 ]
 
 [project.optional-dependencies]
