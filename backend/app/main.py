@@ -73,7 +73,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.engines.stop_all()
         await app.state.http.aclose()
 
-    # A restore staged by POST /api/backup/restore is swapped in before the data opens.
     apply_pending_restore(settings.data_dir, exclude=backup_export.EXCLUDE)
     app = FastAPI(title="Amy AI Platform", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -99,7 +98,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         idle_seconds=settings.engine_idle_minutes * 60,
     )
 
-    # The model table and chat histories are large JSON; compress them.
     app.add_middleware(GZipMiddleware, minimum_size=2048)
 
     if settings.cors_origins:
@@ -151,8 +149,6 @@ def _mount_frontend(app: FastAPI, settings: Settings) -> None:
         candidate = (static / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(static.resolve()):
             return FileResponse(candidate, headers=NO_CACHE)
-        # index.html must always be revalidated: it names the current hashed bundles, and a
-        # cached copy would keep showing the old UI after the container is updated.
         return FileResponse(index, headers=NO_CACHE)
 
 

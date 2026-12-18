@@ -105,7 +105,6 @@ function toolLabel(name: string): string {
   return TOOL_LABEL[name] ?? appTool(name);
 }
 
-// Images the user attached are referenced in their message so the model can edit them.
 const ATTACHED = /\[Attached image: image_id=([a-f0-9]+)(?: \(([^)]*)\))?\]/g;
 
 function attachedIds(text: string): string[] {
@@ -222,16 +221,12 @@ export function ChatView({
   const [autoApprove, setAutoApprove] = useState(false);
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[] | null>(null);
   const convId = useRef(conversationId);
-  // A chat this view started: already on screen (mid-stream), so it isn't reloaded.
   const created = useRef<string | null>(null);
   const runId = useRef<string | null>(null);
   const sendCount = useRef(0);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
-  // The model the server picked last on Auto, so the chat only notes when it changes.
   const autoPick = useRef("");
-  // The Details panel (hidden by default; stays open across chats once opened).
-  // On phones it covers the chat, so it always starts hidden there.
   const [detailsOpen, setDetailsOpen] = useState(() => getPref("chatDetails") === "open" && window.innerWidth > 860);
   const [details, setDetails] = useState<Details | null>(null);
   const [focus, setFocus] = useState<Focus | null>(null);
@@ -273,7 +268,6 @@ export function ChatView({
 
   useEffect(loadDetails, [api, conversationId]);
 
-  // Load a saved conversation.
   useEffect(() => {
     if (!conversationId || conversationId === created.current) return;
     let cancelled = false;
@@ -310,8 +304,6 @@ export function ChatView({
   }, [mode]);
 
   useEffect(() => {
-    // Braces matter: newer browsers return a Promise from scrollIntoView, and React
-    // would treat a returned value as the effect's cleanup function.
     bottom.current?.scrollIntoView({ behavior: "smooth" });
   }, [items]);
   useEffect(() => () => abort.current?.abort(), []);
@@ -350,7 +342,7 @@ export function ChatView({
           convId.current = created.current = e.conversation_id;
           onSaved(e.conversation_id);
         }
-        loadDetails(); // memories recalled for this message
+        loadDetails();
         break;
       case "text":
         appendText("content", e.delta);
@@ -382,7 +374,6 @@ export function ChatView({
         setItems((prev) => [...prev, { kind: "notice", text: e.message }]);
         break;
       case "stats": {
-        // Belongs to the reply just streamed (a step that only called tools has none on screen).
         const { type: _, ...stats } = e;
         setItems((prev) => {
           const last = prev[prev.length - 1];
@@ -391,7 +382,6 @@ export function ChatView({
         break;
       }
       case "answer_done":
-        // The reply is complete; memory may still be updating in the background.
         setBusy(false);
         break;
       case "memory": {
@@ -429,7 +419,6 @@ export function ChatView({
         message: text,
         conversation_id: convId.current,
         mode,
-        // No workspace picked: the server uses the default "scratch" one.
         workspace: mode === "agent" ? workspace || null : null,
         auto_approve: autoApprove,
         folder_id: convId.current ? undefined : folderId,
@@ -509,12 +498,8 @@ export function ChatView({
     setBusy(true);
     setError("");
     abort.current = new AbortController();
-    // A reply finishes (answer_done) before its stream closes (memory updates last), so a
-    // new message may start meanwhile; only the latest send may reset shared state.
     const mine = ++sendCount.current;
     try {
-      // All chats go through the server: it adds the system prompt, saves the chat, and offers
-      // the tools (web, image/video/voice delegation, and workspace tools in agent mode).
       await sendWithTools(text);
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError")) {
@@ -662,7 +647,6 @@ export function ChatView({
   const running = details?.subagents.filter((a) => a.status === "running").length ?? 0;
   const lastItem = items[lastIndex];
   const thinkingNow = busy && lastItem?.kind === "assistant" && !splitThinking(lastItem.content).answer && !!thinkingOf(lastItem.content, lastItem.reasoning);
-  // Which turn each item belongs to, so "Thought process" opens the right one.
   let turnIndex = -1;
   const turnOf = items.map((item) => (item.kind === "user" ? ++turnIndex : turnIndex));
   const status = busy ? statusOf(forStatus(items), details?.subagents ?? []) : null;
@@ -854,13 +838,11 @@ function AssistantMessage({
   const thinking = thinkingOf(content, reasoning);
   const answer = splitThinking(content).answer;
 
-  // The thinking itself lives in the Details panel; the reply only links to it.
   const link = thinking && (
     <button type="button" className="link thinking-link" onClick={onShowThinking} title="Read the thought process in Details">
       Thought process
     </button>
   );
-  // A step that only thought (before using a tool) is just the link, not an empty reply.
   if (thinking && !answer) {
     return (
       <div className="msg-thinking">
@@ -959,7 +941,6 @@ function ToolCard({
         ? `- ${String(args.old_text ?? "").split("\n").join("\n- ")}\n+ ${String(args.new_text ?? "").split("\n").join("\n+ ")}`
         : "";
   const awaiting = item.status === "awaiting";
-  // Shown in full while waiting: a command cut off at "git clone https://…" can't be judged.
   const command = item.name === "run_command" ? String(args.command ?? "") : "";
   const path = FILE_TOOLS.has(item.name) ? String(args.path ?? "") : "";
   const offers = item.offers ?? [];

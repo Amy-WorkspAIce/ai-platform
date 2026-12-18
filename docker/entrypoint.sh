@@ -1,8 +1,4 @@
 #!/bin/bash
-# Container entrypoint.
-#  - Creates a runtime user from PUID/PGID (Unraid defaults: 99/100) and drops root.
-#  - Optionally starts the bundled Ollama server and SearXNG (web search).
-#  - Runs the platform. If either process exits, the container exits so Docker restarts it.
 set -euo pipefail
 
 PUID="${PUID:-1000}"
@@ -20,12 +16,8 @@ if [ "$(id -u)" = "0" ]; then
   chown "$PUID:$PGID" "$DATA"
   [ -d "$DATA/secrets" ] && chown -R "$PUID:$PGID" "$DATA/secrets"
   [ -d "$DATA/ollama" ] && chown "$PUID:$PGID" "$DATA/ollama"
-  # Caches are rebuilt freely, so they can always be handed to the app. Folders and files
-  # directly in $DATA made by root or an earlier PUID (a template change) are fixed too,
-  # without walking their contents (models and workspaces can be huge).
   { mkdir -p "$DATA/cache" && chown -R "$PUID:$PGID" "$DATA/cache"; } || echo "[amy] couldn't take over $DATA/cache"
   find "$DATA" -mindepth 1 -maxdepth 1 ! -user "$PUID" -exec chown "$PUID:$PGID" {} + || true
-  # Compiled GPU kernels; persisting them avoids a slow first run after every restart.
   if [ -n "${CUDA_CACHE_PATH:-}" ]; then
     mkdir -p "$CUDA_CACHE_PATH" && chown -R "$PUID:$PGID" "$CUDA_CACHE_PATH"
   fi
@@ -38,8 +30,6 @@ if [ "${AMY_BUNDLED_OLLAMA:-false}" = "true" ] && command -v ollama >/dev/null; 
   mkdir -p "${OLLAMA_MODELS:-$DATA/ollama/models}"
   [ "$(id -u)" = "0" ] && chown -R "$PUID:$PGID" "$DATA/ollama"
   echo "[amy] starting bundled Ollama (models in ${OLLAMA_MODELS:-$DATA/ollama/models})"
-  # Restart loop: Settings -> Context length saves $DATA/ollama/context_length and stops
-  # Ollama, which comes back here with the new length (its API can't change it per request).
   default_ctx="${OLLAMA_CONTEXT_LENGTH:-16384}"
   (
     while true; do
@@ -57,7 +47,6 @@ fi
 searxng_loop=""
 ollama_loop="${ollama_loop:-}"
 if [ "${AMY_BUNDLED_SEARXNG:-false}" = "true" ] && [ -x /opt/searxng/bin/granian ]; then
-  # Per-install secret (SearXNG refuses to start with its default key).
   secret_file="$DATA/secrets/searxng_secret"
   mkdir -p "$DATA/secrets"
   [ -s "$secret_file" ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$secret_file"
@@ -65,7 +54,6 @@ if [ "${AMY_BUNDLED_SEARXNG:-false}" = "true" ] && [ -x /opt/searxng/bin/granian
   [ "$(id -u)" = "0" ] && chown -R "$PUID:$PGID" "$DATA/secrets"
   export SEARXNG_SECRET; SEARXNG_SECRET="$(cat "$secret_file")"
   echo "[amy] starting bundled SearXNG (web search) on 127.0.0.1:8888"
-  # Restart loop: web search being down must not take the whole container down.
   (
     while true; do
       run_as /opt/searxng/bin/granian --interface wsgi --host 127.0.0.1 --port 8888 \
@@ -77,9 +65,6 @@ if [ "${AMY_BUNDLED_SEARXNG:-false}" = "true" ] && [ -x /opt/searxng/bin/granian
   searxng_loop=$!
 fi
 
-# HTTPS (browsers allow the microphone only on secure pages): a self-signed certificate made
-# once, unless you've put your own cert.pem and key.pem in $DATA/secrets/tls. AMY_HTTPS_PORT=0
-# turns it off.
 export AMY_TLS_DIR="$DATA/secrets/tls"
 if [ "$HTTPS_PORT" != "0" ] && [ ! -s "$AMY_TLS_DIR/cert.pem" ] && command -v openssl >/dev/null; then
   mkdir -p "$AMY_TLS_DIR"

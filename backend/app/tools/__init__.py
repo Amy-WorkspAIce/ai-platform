@@ -16,13 +16,9 @@ class Tool:
     name: str
     description: str
     parameters: dict
-    # Returns text for the model, or {"content": text, "attachments": [...]} for media.
     run: Callable[[dict], Awaitable[Any]]
-    # Changes state (files, commands): needs approval unless auto-approve is on.
     mutating: bool = False
-    # For the UI: which argument best summarizes the call.
     summary_arg: str | None = None
-    # Can't be undone (deletes, overwrites): never covered by an "always allow" rule.
     destructive: bool = False
 
     def schema(self) -> dict:

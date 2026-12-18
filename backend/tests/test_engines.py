@@ -148,7 +148,7 @@ def test_transcription(client):
     )
     assert r.json() == {"text": "hello world"}
     assert client.fake.calls[0][2]["path"].endswith(".webm")
-    assert not list((client.app.state.settings.data_dir / "tmp").iterdir())  # temp file cleaned
+    assert not list((client.app.state.settings.data_dir / "tmp").iterdir())
 
 
 def test_speech_and_task_check(client):
@@ -224,7 +224,6 @@ async def _install_flow(tmp_path, monkeypatch):
     assert state.done and state.error is None and steps == ["engine", "download"]
     assert engines.model_installed("audio", "kokoro-82m")
 
-    # Second model reuses the engine.
     engines.start_install("audio", variant("whisper-small"))
     await engines.jobs._tasks.copy().pop()
     assert steps == ["engine", "download", "download"]
@@ -261,7 +260,7 @@ def test_video_job_flow(client):
         time.sleep(0.05)
     assert job["status"] == "done", job
     sent = client.fake.calls[-1][2]
-    assert sent["frames"] == 33 and sent["width"] == 832  # 8k+1 frames, multiples of 32
+    assert sent["frames"] == 33 and sent["width"] == 832
     gallery = client.get("/api/videos", headers=AUTH).json()
     assert gallery[0]["id"] == vid and gallery[0]["params"]["seed"] == 7
     assert client.get(f"/api/videos/{vid}", headers=AUTH).content == b"fake mp4"
@@ -281,14 +280,12 @@ def test_image_endpoint_rejects_video_models(client):
 @pytest.mark.parametrize(
     ("versions", "flavour", "fix"),
     [
-        # A CUDA 12.8 torchaudio next to the newest torch from PyPI (its library won't load).
         (
             {"torch": "2.14.1", "torchaudio": "2.11.0+cu128", "cuda": "13"},
             "cu128",
             ["torch==2.11.0+cu128"],
         ),
         ({"torch": "2.11.0+cu128", "torchaudio": "2.11.0+cu128"}, "cu128", []),
-        # A library pins torch and PyPI's build matches the CUDA index: left alone.
         ({"torch": "2.9.1", "cuda": "12"}, "cu128", []),
         ({"torch": "2.12.0", "cuda": "13"}, "cu128", ["torch==2.12.0+cu128"]),
         ({"torch": "2.14.1", "torchaudio": "2.11.0"}, "cpu", ["torch==2.11.0+cpu"]),
@@ -318,7 +315,6 @@ def test_out_of_gpu_memory_frees_the_gpu_and_retries(tmp_path, monkeypatch):
     resp = asyncio.run(engines.call("tts-qwen", "/speak", {}))
     assert resp.json() == {"ok": True} and calls == ["tts-qwen", "tts-qwen"] and freed == ["ollama"]
 
-    # Other errors aren't retried.
     async def broken(engine, path, payload, timeout):
         raise EngineError("Could not load this library")
 

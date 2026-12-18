@@ -64,7 +64,6 @@ export function ChatList({ api, conversations, folders, activeId, onOpen, onNewC
     await run(() => api.moveConversation(chatId, folderId))();
   }
 
-  // Drag and drop: chats are draggable; folders and the unfiled area accept them.
   const drag = useDrag<string>({
     onMove: (_id, target) => setDropTarget(target ? target.id : null),
     onDrop: (id, target) => {

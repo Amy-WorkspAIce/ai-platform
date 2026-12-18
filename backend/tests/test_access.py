@@ -33,10 +33,8 @@ def test_extra_keys(client, tmp_path):
     assert made.status_code == 201
     key, record = made.json()["key"], made.json()["record"]
     assert key.startswith("amy-k-") and "hash" not in record and record["scope"] == "openai"
-    # Only a hash is stored.
     assert key not in (tmp_path / "secrets" / "api_keys.json").read_text()
 
-    # An OpenAI-only key reaches /v1 but nothing else.
     assert client.get("/v1/models", headers=bearer(key)).status_code == 200
     denied = client.get("/api/keys", headers=bearer(key))
     assert denied.status_code == 403 and "Open WebUI" in denied.json()["detail"]
@@ -87,12 +85,10 @@ def test_providers(client, tmp_path, monkeypatch):
     added = made.json()["providers"][1]
     assert added["base_url"] == "http://lan:1234/v1" and added["key_set"]
     assert "sk-secret" not in made.text
-    # Its models show up under its name straight away.
     ids = {m["id"] for m in client.get("/v1/models", headers=MAIN).json()["data"]}
     assert {"lmstudio/llama", "lmstudio/qwen"} <= ids
 
     assert client.post("/api/providers/lmstudio/test", headers=MAIN).json()["ok"]
-    # Names: unique, lowercase; addresses must be http(s).
     for body in (
         {"name": "lmstudio", "base_url": "http://lan/v1"},
         {"name": "envone", "base_url": "http://lan/v1"},
@@ -100,14 +96,12 @@ def test_providers(client, tmp_path, monkeypatch):
         {"name": "ok", "base_url": "file:///etc"},
     ):
         assert client.post("/api/providers", json=body, headers=MAIN).status_code == 400
-    # Env providers can't be changed here.
     assert (
         client.patch("/api/providers/envone", json={"enabled": False}, headers=MAIN).status_code
         == 400
     )
     assert client.delete("/api/providers/envone", headers=MAIN).status_code == 400
 
-    # Turn off, clear the key, remove.
     off = client.patch(
         "/api/providers/lmstudio", json={"enabled": False, "clear_key": True}, headers=MAIN
     ).json()
@@ -124,7 +118,6 @@ def test_provider_check_failures(client, monkeypatch):
     body = {"name": "groq", "base_url": "http://lan/v1", "api_key": "wrong"}
     resp = client.post("/api/providers", json=body, headers=MAIN)
     assert resp.status_code == 400 and "refused the API key" in resp.json()["detail"]
-    # Saved anyway when asked.
     resp = client.post("/api/providers", json=body | {"skip_test": True}, headers=MAIN)
     assert resp.status_code == 201 and resp.json()["test"] is None
 
@@ -149,7 +142,6 @@ def test_hub_service_accounts_from_before_scopes_only_read(client, tmp_path):
         "key_hash": hashlib.sha256(key.encode()).hexdigest(),
         "grants": {},
     }
-    # Only the hub (the main key) manages them.
     other = client.post("/api/keys", json={"name": "x", "scope": "full"}, headers=MAIN).json()
     assert client.put("/api/service-accounts/hub/abc", json=body,
                       headers=bearer(other["key"])).status_code == 403  # fmt: skip
@@ -160,7 +152,7 @@ def test_hub_service_accounts_from_before_scopes_only_read(client, tmp_path):
     me = bearer(key)
     for path in ("/api/system", "/api/models/installed", "/api/providers", "/api/connectors",
                  "/v1/models"):  # fmt: skip
-        assert client.get(path, headers=me).status_code not in (401, 403), path  # 409: no Ollama
+        assert client.get(path, headers=me).status_code not in (401, 403), path
     for method, path in [("GET", "/api/keys"), ("GET", "/api/settings"),
                          ("GET", "/api/conversations"), ("GET", "/api/memory"),
                          ("POST", "/api/providers"), ("POST", "/v1/chat/completions"),
@@ -169,14 +161,12 @@ def test_hub_service_accounts_from_before_scopes_only_read(client, tmp_path):
         detail = r.json()["detail"]
         assert r.status_code == 403 and ("scope" in detail or "can't" in detail), (method, path)
 
-    # Listed in Settings > API keys, but removed only from the hub.
     listed = client.get("/api/keys", headers=MAIN).json()["keys"]
     hub = next(k for k in listed if k.get("source") == "hub")
     assert hub["name"] == "Claude-Bot" and hub["scope"] == "hub" and "hash" not in hub
     assert hub["scopes"] == ["connectors:read", "models:read", "providers:read", "status:read"]
     assert client.delete(f"/api/keys/{hub['id']}", headers=MAIN).status_code == 400
 
-    # The chats grant adds conversations and memory, still read-only.
     body["grants"] = {"chats": True}
     client.put("/api/service-accounts/hub/abc", json=body, headers=MAIN)
     assert client.get("/api/conversations", headers=me).status_code == 200

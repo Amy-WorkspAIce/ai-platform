@@ -157,7 +157,6 @@ function VoiceUses({
 }) {
   const where = runners.voices[voice.id] ?? [];
   const name = (id: string) => runners.models.find((m) => m.id === id)?.name ?? id;
-  // Models that would take it once its words are written down.
   const wantWords =
     voice.kind === "clone" && !voice.transcript
       ? runners.models.filter((m) => m.needs_text && !where.some((w) => w.model === m.id))
@@ -332,7 +331,6 @@ function AddVoice({ api, speech, onDone }: { api: Api; speech: ModelChoice; onDo
   const recorder = useRecorder();
   const [elapsed, setElapsed] = useState(0);
   const timer = useRef<number | null>(null);
-  // From a built-in voice: which installed model and voice.
   const [source, setSource] = useState(speech.pinned ?? speech.best ?? "");
   const [sourceVoices, setSourceVoices] = useState<string[]>([]);
   const [sourceVoice, setSourceVoice] = useState("");
@@ -395,7 +393,6 @@ function AddVoice({ api, speech, onDone }: { api: Api; speech: ModelChoice; onDo
       } else if (mode === "builtin") {
         await api.voiceFromSpeech(name.trim(), source, sourceVoice);
       } else if (sample) {
-        // Without words, the platform transcribes it; the list shows the result.
         await api.addVoice({ name: name.trim(), kind: "clone", transcript: words.trim(), sample: sample.wav });
       }
       onDone(true);

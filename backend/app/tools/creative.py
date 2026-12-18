@@ -96,7 +96,6 @@ def creative_tools(app) -> list[Tool]:
                     f"(e.g. FLUX.2 [klein]) is needed. {INSTALL_HINT}"
                 )
             else:
-                # Can't edit pixels: regenerate with the adjusted description and the same seed.
                 prompt = f"{record['prompt']}. {instruction}"
                 r = await studio.create_image(
                     app,

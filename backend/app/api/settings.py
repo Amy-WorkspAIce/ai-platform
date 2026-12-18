@@ -20,19 +20,18 @@ class TokenBody(BaseModel):
 
 class ModelDefaultBody(BaseModel):
     capability: str
-    model: str | None = None  # None = best installed
+    model: str | None = None
 
 
 class WebBody(BaseModel):
     enabled: bool
 
 
-# Context lengths offered on the Settings page (tokens).
 CONTEXT_CHOICES = (8192, 16384, 32768, 65536, 131072, 262144)
 
 
 class ContextBody(BaseModel):
-    tokens: int | None = None  # None: the server's default
+    tokens: int | None = None
 
 
 class VoiceBody(BaseModel):
@@ -45,7 +44,7 @@ def store(request: Request) -> UserSettings:
 
 def github_status(us: UserSettings) -> dict:
     gh = us.github()
-    tools = github_tools(lambda: None, None)  # just their names and descriptions
+    tools = github_tools(lambda: None, None)
     return {
         "token_set": bool(gh.token),
         "username": gh.username,
@@ -90,7 +89,7 @@ async def context_info(request: Request) -> dict:
     if admin is not None:
         try:
             installed = [m["name"] for m in await admin.installed()][:12]
-        except Exception:  # noqa: BLE001 - the server may be starting
+        except Exception:  # noqa: BLE001
             installed = []
         for name in installed:
             limit = await admin.context_limit(name)

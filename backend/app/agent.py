@@ -50,8 +50,6 @@ class AgentRun:
     auto_approve: bool = False
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     _pending: dict[str, asyncio.Future] = field(default_factory=dict)
-    # "Always allow" rules: where the run works, the saved rules, and what each waiting call
-    # was offered (approving with a rule picks one of these, so the client can't invent one).
     workspace: str | None = None
     approvals: ApprovalRules | None = None
     offers: dict[str, list[Offer]] = field(default_factory=dict)
@@ -156,11 +154,10 @@ async def run_agent(
     context_budget: int | None = None,
 ) -> None:
     """Run until the model answers without calling tools (or max_steps is reached)."""
-    failures: dict[tuple[str, str], int] = {}  # identical failing calls, to break loops
+    failures: dict[tuple[str, str], int] = {}
     nudged = False
     for _step in range(max_steps):
         if context_budget:
-            # Tool results pile up between steps; trim old ones if we're near the limit.
             fit(messages, context_budget)
         try:
             content, reasoning, calls, stats = await _stream_turn(
@@ -169,7 +166,6 @@ async def run_agent(
         except ToolsUnsupported:
             if not toolset:
                 raise
-            # Plain chat still works; just without web search or media creation.
             toolset = Toolset()
             await run.emit(
                 {
@@ -200,9 +196,6 @@ async def run_agent(
         if not calls:
             if visible(content) or (not reasoning and not content):
                 return
-            # Only thinking, no reply: small models sometimes put their whole answer (and
-            # the question they meant to ask) in the thought process, which the user doesn't
-            # see. Ask once for the reply itself; the nudge isn't saved to the chat.
             if not nudged:
                 nudged = True
                 messages.append({"role": "user", "content": SAY_IT})
@@ -249,7 +242,6 @@ async def run_agent(
     )
 
 
-# Servers that turn down stream_options (rare), so it isn't sent to them again.
 _NO_USAGE: set[str] = set()
 
 
@@ -265,7 +257,7 @@ async def _stream_turn(
     payload: dict = {"model": model, "messages": messages, "stream": True}
     server = provider.url("chat/completions")
     if server not in _NO_USAGE:
-        payload["stream_options"] = {"include_usage": True}  # token counts in the last chunk
+        payload["stream_options"] = {"include_usage": True}
     if toolset:
         payload["tools"] = toolset.schemas()
     content, reasoning = "", ""
@@ -330,7 +322,7 @@ async def _stream_turn(
                 if fn.get("name") and not entry["name"]:
                     entry["name"] = fn["name"]
                 args = fn.get("arguments")
-                if isinstance(args, dict):  # some servers send parsed objects
+                if isinstance(args, dict):
                     args = json.dumps(args)
                 entry["arguments"] += args or ""
     finally:
@@ -423,7 +415,6 @@ async def _run_tool(run: AgentRun, toolset: Toolset, call: dict) -> dict:
             if tool and tool.summary_arg
             else "",
             "needs_approval": needs_approval and args is not None,
-            # Approval card: rules it can offer, why some pieces can't be ruled, where it runs.
             "offers": [o.public() for o in offers],
             "risks": warnings,
             "workspace": run.workspace,
@@ -442,7 +433,7 @@ async def _run_tool(run: AgentRun, toolset: Toolset, call: dict) -> dict:
     attachments: list[dict] = []
     try:
         output = await tool.run(args)
-        if isinstance(output, dict):  # text for the model + media for the user
+        if isinstance(output, dict):
             attachments = output.get("attachments") or []
             output = output["content"]
         ok = True
@@ -498,7 +489,6 @@ def history_with_ids(
             msg["tool_calls"] = meta["tool_calls"]
         out.append(msg)
         ids.append(m["id"])
-    # A leading tool result without its call would be rejected by the model server.
     while out and out[0]["role"] == "tool":
         out.pop(0)
         ids.pop(0)

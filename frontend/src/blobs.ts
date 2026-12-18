@@ -20,7 +20,6 @@ export function useBlobUrls(fetchUrl: (id: string) => Promise<string>, ids: stri
     }
   }, [fetchUrl, ids]);
 
-  // Release blob memory when leaving the page.
   useEffect(() => () => Object.values(live.current).forEach((u) => URL.revokeObjectURL(u)), []);
 
   return urls;

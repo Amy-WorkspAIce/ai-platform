@@ -51,20 +51,12 @@ class EngineSpec:
     packages: tuple[str, ...]
     gpu_packages: tuple[str, ...] = ()
     needs_torch: bool = False
-    # Bump when packages change; installed engines are upgraded in place (no torch re-download).
     version: int = 1
-    # The packages pin their own torch version: install everything in one go, with the
-    # CUDA (or CPU) wheel index as an extra source so the pinned torch matches this machine.
     torch_pinned: bool = False
-    # A Python version the packages need, when it isn't the container's: uv downloads it once
-    # (to engines/pythons) and makes the venv with it.
     python: str | None = None
-    # Source folders copied over the installed package, for libraries whose pip package
-    # leaves subpackages out: ("owner/repo@ref", "package_dir").
     overlays: tuple[tuple[str, str], ...] = ()
 
 
-# Kept free after an install, for logs, the database and temporary files.
 SPACE_MARGIN_GB = 5
 
 ENGINES: dict[str, EngineSpec] = {
@@ -81,7 +73,6 @@ ENGINES: dict[str, EngineSpec] = {
             "protobuf",
             "huggingface_hub>=0.34",
             "pillow",
-            # Video: MP4 encoding, and text cleanup used by Wan's prompt encoder.
             "imageio>=2.34",
             "imageio-ffmpeg>=0.5",
             "ftfy",
@@ -95,13 +86,11 @@ ENGINES: dict[str, EngineSpec] = {
         worker="audio_worker.py",
         packages=(
             "faster-whisper>=1.1",
-            # faster-whisper 1.2.1 passes av.open(metadata_errors=...), removed in PyAV 19.
             "av>=11,<17",
             "kokoro-onnx>=0.4",
             "soundfile",
             "huggingface_hub>=0.34",
         ),
-        # CTranslate2 (faster-whisper) needs cuBLAS + cuDNN 9 for CUDA 12.
         gpu_packages=("nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"),
         version=2,
     ),
@@ -110,7 +99,6 @@ ENGINES: dict[str, EngineSpec] = {
 
 OLD_TORCHAUDIO = ("torch<2.9", "torchaudio<2.9")
 
-# What a runtime's venv has of PyTorch: versions, and the CUDA major version torch was built for.
 TORCH_VERSIONS = r"""
 import importlib.metadata as m, json, re
 out = {}
@@ -157,7 +145,6 @@ def _speech_runtime(id: str, name: str, *packages: str, **options) -> EngineSpec
         worker="speech_worker.py",
         packages=(*packages, "soundfile", "huggingface_hub>=0.34"),
         needs_torch=True,
-        # These libraries pin torch (and transformers) versions of their own.
         torch_pinned=True,
         **options,
     )
@@ -174,11 +161,8 @@ INDEXTTS = ("index-tts/index-tts", "d9e41aac89fd00b3d71497fddb287b7f24613712")
 VIBEVOICE = ("microsoft/VibeVoice", "16fb2cb1217c9934a886e1948ffb06120caa2df5")
 
 
-# Runtimes for speech models whose libraries need their own environment (see the module
-# docstring). Chosen per model from its Hugging Face library (app.catalog.speech).
 ENGINES.update(
     {
-        # 4.52+ for Sesame CSM.
         "tts-transformers": _speech_runtime(
             "tts-transformers",
             "Transformers",
@@ -187,11 +171,9 @@ ENGINES.update(
             "accelerate",
             version=2,
         ),
-        # Its watermarker (perth) imports pkg_resources, which setuptools 81 removed.
         "tts-chatterbox": _speech_runtime(
             "tts-chatterbox", "Chatterbox", "chatterbox-tts", "setuptools<81"
         ),
-        # torchaudio 2.9+ reads audio through torchcodec, which needs system FFmpeg libraries.
         "tts-f5": _speech_runtime("tts-f5", "F5-TTS", "f5-tts", *OLD_TORCHAUDIO),
         "tts-xtts": _speech_runtime("tts-xtts", "Coqui XTTS", "coqui-tts", *OLD_TORCHAUDIO),
         "tts-qwen": _speech_runtime("tts-qwen", "Qwen3-TTS", "qwen-tts"),
@@ -202,8 +184,6 @@ ENGINES.update(
         "tts-kyutai": _speech_runtime("tts-kyutai", "Kyutai TTS", "moshi>=0.2.13"),
         "tts-pocket": _speech_runtime("tts-pocket", "Pocket TTS", "pocket-tts>=4"),
         "tts-parler": _speech_runtime("tts-parler", "Parler-TTS", "parler-tts"),
-        # Its pinned dependencies (fugashi 1.3) have no Python 3.12 wheels. It wants the
-        # 500 MB UniDic dictionary; the worker points it at unidic-lite instead.
         "tts-melo": _speech_runtime(
             "tts-melo",
             "MeloTTS",
@@ -214,8 +194,6 @@ ENGINES.update(
         ),
         "tts-sopro": _speech_runtime("tts-sopro", "Sopro", "sopro>=2"),
         "tts-soprano": _speech_runtime("tts-soprano", "Soprano", "soprano-tts"),
-        # Its pip package leaves out subpackages, so the source folder is copied over it.
-        # espeakng-loader bundles the espeak-ng library its phonemizer needs.
         "tts-zonos": _speech_runtime(
             "tts-zonos",
             "Zonos",
@@ -223,7 +201,6 @@ ENGINES.update(
             "espeakng-loader",
             overlays=((f"{ZONOS[0]}@{ZONOS[1]}", "zonos"),),
         ),
-        # neucodec's torchtune needs a torchao that matches torch 2.8.
         "tts-neutts": _speech_runtime(
             "tts-neutts",
             "NeuTTS",
@@ -239,7 +216,6 @@ ENGINES.update(
         "tts-vibevoice": _speech_runtime(
             "tts-vibevoice", "VibeVoice", _github(*VIBEVOICE, "vibevoice", "[streamingtts]")
         ),
-        # onnxruntime 1.24 refuses its models' external weight files.
         "tts-vieneu": _speech_runtime("tts-vieneu", "VieNeu-TTS", "vieneu", "onnxruntime<1.24"),
     }
 )
@@ -279,12 +255,8 @@ class EngineManager:
         self.workers: dict[str, Worker] = {}
         self._start_locks: dict[str, asyncio.Lock] = {}
         self._reaper: asyncio.Task | None = None
-        # Runtimes with an install under way, so deleting a model never removes one mid-install.
         self._installing: collections.Counter[str] = collections.Counter()
-        # Frees GPU memory held outside the engines (Ollama's language models), set by the app.
         self.release_gpu: Callable[[], Awaitable[None]] | None = None
-
-    # ---- paths & state ----
 
     def venv(self, engine: str) -> Path:
         return self.root / engine / "venv"
@@ -348,8 +320,6 @@ class EngineManager:
     def installed_tags(self, catalog_families: list[dict] | None = None) -> set[str]:
         return {tag for _, tag, _ in self.installed_models()}
 
-    # ---- install ----
-
     def start_install(
         self, engine: str, variant: dict, hf_token: str | None = None, resolve=None
     ) -> PullState:
@@ -405,7 +375,6 @@ class EngineManager:
         base = self.root / spec.id
         await self.stop_worker(spec.id)
         info = self._installed_info(spec.id)
-        # Same GPU/CPU flavour already installed: just add or upgrade packages in place.
         upgrade = self.python(spec.id).exists() and info.get("gpu") == self.gpu
         state.status = f"{'Updating' if upgrade else 'Installing'} the {spec.name} (one-time)"
         if not upgrade:
@@ -539,7 +508,7 @@ class EngineManager:
     ) -> None:
         cfg = variant["engine_config"]
         dest = self.model_dir(engine, variant["tag"])
-        partial = dest.with_name(dest.name + ".partial")  # kept on failure so retries resume
+        partial = dest.with_name(dest.name + ".partial")
         partial.parent.mkdir(parents=True, exist_ok=True)
         state.status = "Downloading model"
         state.total = int((variant.get("size_gb") or 1) * 1e9)
@@ -593,25 +562,19 @@ class EngineManager:
         for d in (self.model_dir(engine, tag), self.model_dir(engine, tag + ".partial")):
             if d.exists():
                 await asyncio.to_thread(shutil.rmtree, d)
-        # A runtime is a private Python with PyTorch (gigabytes), so it goes with its last model.
         if runtime != engine and not self._installing[runtime] and not self.runtime_in_use(runtime):
             await asyncio.to_thread(shutil.rmtree, self.root / runtime, ignore_errors=True)
 
     def runtime_in_use(self, runtime: str) -> bool:
         return any(self.runtime(e, v) == runtime for e, _, v in self.installed_models())
 
-    # ---- workers ----
-
     def _env(self, engine: str) -> dict[str, str]:
-        # Note: don't set PYTORCH_CUDA_ALLOC_CONF=expandable_segments here; it isn't supported
-        # by the WSL GPU driver and crashed Docker Desktop's VM in testing.
         env = dict(
             os.environ,
             HF_HUB_OFFLINE="1",
             HF_HUB_DISABLE_TELEMETRY="1",
             HF_HUB_CACHE=str(self.hub_cache),
         )
-        # pip-installed NVIDIA libraries (cuBLAS, cuDNN) aren't on the loader path by default.
         libs = sorted(
             str(p) for p in self.venv(engine).glob("lib/python*/site-packages/nvidia/*/lib")
         )
@@ -660,8 +623,6 @@ class EngineManager:
         except EngineError as exc:
             if not (self.gpu and OUT_OF_MEMORY.search(str(exc))):
                 raise
-        # Out of GPU memory: free what other models hold (and this worker's half-loaded
-        # state), then try once more.
         log.info("%s ran out of GPU memory; freeing the GPU and retrying", ENGINES[engine].name)
         await self.free_gpu()
         try:

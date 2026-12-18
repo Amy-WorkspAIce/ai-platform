@@ -63,7 +63,6 @@ def image_path(app, image_id: str) -> Path | None:
 
 
 async def _free_gpu_for_media(app) -> None:
-    # Language models may be holding GPU memory; release it for the media pipeline.
     if app.state.ollama_admin:
         await app.state.ollama_admin.unload_all()
 
@@ -75,9 +74,6 @@ async def park_media(app) -> None:
             await app.state.engines.call("image", "/park", {}, timeout=60)
     except EngineError as exc:
         log.info("Couldn't park image pipeline: %s", exc)
-
-
-# ---------------------------------------------------------------- images
 
 
 async def supports_editing(app, model: str) -> bool:
@@ -180,9 +176,6 @@ def image_record(app, image_id: str) -> dict | None:
     return next((i for i in app.state.db.list_images(10_000) if i["id"] == image_id), None)
 
 
-# ---------------------------------------------------------------- video
-
-
 def _round(x: int, to: int) -> int:
     return max(to, round(x / to) * to)
 
@@ -206,7 +199,6 @@ def start_video(
     video_id = uuid.uuid4().hex
     width = _round(width or cfg.get("width", 832), 32)
     height = _round(height or cfg.get("height", 480), 32)
-    # Video models want 4k+1 (Wan) or 8k+1 (LTX) frames; 8k+1 satisfies both.
     frames = (max(9, frames or cfg.get("frames", 33)) - 1) // 8 * 8 + 1
     fps = fps or cfg.get("fps", 16)
     job = {
@@ -258,14 +250,11 @@ async def _run_video(app, job: dict, payload: dict) -> None:
         job.update(status="done", phase="done", params=params)
     except EngineError as exc:
         job.update(status="error", error=str(exc))
-    except Exception as exc:  # surface anything unexpected in the UI
+    except Exception as exc:
         log.exception("Video generation failed")
         job.update(status="error", error=f"{type(exc).__name__}: {exc}")
     finally:
         job["finished_at"] = time.time()
-
-
-# ---------------------------------------------------------------- audio
 
 
 def speech_model(app, model: str) -> str:

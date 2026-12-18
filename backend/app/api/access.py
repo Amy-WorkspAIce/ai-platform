@@ -13,9 +13,6 @@ keys = APIRouter(prefix="/api/keys", dependencies=[Depends(require_api_key)])
 providers = APIRouter(prefix="/api/providers", dependencies=[Depends(require_api_key)])
 
 
-# ---------------------------------------------------------------- API keys
-
-
 class NewKey(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     scope: Literal["full", "openai"] = "openai"
@@ -50,8 +47,6 @@ async def revoke_key(request: Request, key_id: str) -> Response:
         raise HTTPException(404, "No such key")
     return Response(status_code=204)
 
-
-# ---------------------------------------------------------------- hub service accounts
 
 hub_accounts = APIRouter(
     prefix="/api/service-accounts/hub", dependencies=[Depends(require_api_key)]
@@ -108,9 +103,6 @@ async def remove_hub_account(request: Request, account_id: str) -> Response:
     return Response(status_code=204)
 
 
-# ---------------------------------------------------------------- providers
-
-
 class NewProvider(BaseModel):
     name: str = Field(min_length=1, max_length=32)
     base_url: str = Field(min_length=1, max_length=500)
@@ -128,7 +120,7 @@ class ProviderPatch(BaseModel):
 async def probe(client: httpx.AsyncClient | None, provider: Provider) -> dict:
     """Ask the provider for its models: does the address and key work?"""
     try:
-        if client is None:  # outside the app's lifespan (tests)
+        if client is None:
             async with httpx.AsyncClient() as own:
                 return await probe(own, provider)
         resp = await client.get(provider.url("models"), headers=provider.headers(), timeout=10)

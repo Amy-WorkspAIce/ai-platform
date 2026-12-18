@@ -19,9 +19,6 @@ AUTH = {"Authorization": "Bearer k"}
 posix_only = pytest.mark.skipif(os.name == "nt", reason="bash/process groups")
 
 
-# ---- workspace tools ----
-
-
 def test_paths_are_confined(tmp_path):
     ws = Workspace(tmp_path / "ws")
     ws.root.mkdir()
@@ -111,7 +108,7 @@ def test_default_git_identity(tmp_path):
     assert "name = Amy Agent" in (home / ".gitconfig").read_text()
     (home / ".gitconfig").write_text("[user]\n\tname = Me\n")
     Workspace(tmp_path, home=home).env()
-    assert "Me" in (home / ".gitconfig").read_text()  # never overwritten
+    assert "Me" in (home / ".gitconfig").read_text()
 
 
 def test_clip_keeps_head_and_tail():
@@ -119,8 +116,6 @@ def test_clip_keeps_head_and_tail():
     out = clip(text, 1000)
     assert out.startswith("START") and out.endswith("END") and "omitted" in out
 
-
-# ---- web ----
 
 DDG_HTML = """
 <div class="result results_links web-result"><div class="links_main result__body">
@@ -153,9 +148,6 @@ def test_fetch_blocks_private_addresses(url):
 
 def test_fetch_private_allowed_when_configured():
     asyncio.run(_check_url("http://127.0.0.1/", Settings(web_allow_private=True)))
-
-
-# ---- agent loop ----
 
 
 def sse_body(chunks: list[dict]) -> bytes:
@@ -235,7 +227,6 @@ def test_agent_runs_tool_after_approval(tmp_path):
     call = next(e for e in events if e["type"] == "tool_call")
     assert call["needs_approval"] and call["summary"] == "hello.txt"
     assert next(e for e in events if e["type"] == "tool_result")["ok"]
-    # The model saw the tool result on its second turn.
     assert seen[1]["messages"][-1] == {
         "role": "tool",
         "tool_call_id": "call_1",
@@ -272,7 +263,7 @@ def test_repeated_failures_are_stopped(tmp_path):
     for t in workspace_tools(Workspace(tmp_path), 60):
         toolset.add(t)
     events, saved, seen = asyncio.run(drive(AgentRun(), toolset, [bad_edit] * 10, approve=None))
-    assert len(seen) == 4  # stopped after the 4th identical failure
+    assert len(seen) == 4
     assert "failed 2 times" in seen[2]["messages"][-1]["content"]
     assert events[-1]["type"] == "error" and "repeating" in events[-1]["message"]
 
@@ -295,9 +286,6 @@ def test_history_round_trip():
     msgs = history_to_messages(stored)
     assert msgs[1]["tool_calls"][0]["id"] == "c1"
     assert msgs[2] == {"role": "tool", "tool_call_id": "c1", "content": "out"}
-
-
-# ---- API ----
 
 
 @pytest.fixture
@@ -404,7 +392,7 @@ def test_search_includes_page_excerpts(monkeypatch):
     monkeypatch.setattr(web, "search", fake_search)
     monkeypatch.setattr(web, "fetch", fake_fetch)
     out = asyncio.run(web.search_with_excerpts("q", Settings(), None))
-    assert out.count("--- page excerpt ---") == 2  # top 3 read, one failed
+    assert out.count("--- page excerpt ---") == 2
     assert "PAGE https://e.com/0" in out and "PAGE https://e.com/1" not in out
     assert "[5] T4" in out and len(out) < 9000
 
@@ -417,7 +405,6 @@ def test_search_falls_back_down_the_chain():
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request.url.host)
         if request.url.host == "searx.local":
-            # SearXNG up, but every engine failed.
             return httpx.Response(
                 200, json={"results": [], "unresponsive_engines": [["google", "CAPTCHA"]]}
             )
@@ -526,7 +513,6 @@ def test_servers_without_stream_options_get_estimates(tmp_path):
     assert len(seen) == 2 and "stream_options" not in seen[1]
     stats = saved[-1]["meta"]["stats"]
     assert stats["estimated"] is True and stats["output_tokens"] > 10
-    # Remembered: the next call doesn't try again.
     asyncio.run(go())
     assert "stream_options" not in seen[-1]
 
@@ -599,9 +585,9 @@ def test_a_thinking_only_turn_is_asked_for_its_reply():
         [{"content": "Should I work on AMY-66? (yes / no / skip)"}],
     ])  # fmt: skip
     assert len(seen) == 2
-    assert "only thinking" in seen[1]["messages"][-1]["content"]  # the nudge
+    assert "only thinking" in seen[1]["messages"][-1]["content"]
     assert saved[-1]["content"].startswith("Should I work on AMY-66?")
-    assert all("only thinking" not in (m.get("content") or "") for m in saved)  # nudge not saved
+    assert all("only thinking" not in (m.get("content") or "") for m in saved)
     assert not any(e["type"] == "notice" for e in events)
 
 

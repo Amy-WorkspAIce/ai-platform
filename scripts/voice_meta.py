@@ -32,7 +32,6 @@ from app.voice_meta import DATA, key  # noqa: E402
 
 MALE_BELOW, FEMALE_ABOVE = 145.0, 165.0
 
-# Kyutai TTS 1.6B's own voices that aren't in the voice library.
 UNMUTE = [
     "unmute-prod-website/default_voice.wav",
     "unmute-prod-website/degaulle-2.wav",
@@ -44,7 +43,6 @@ UNMUTE = [
     "unmute-prod-website/freesound/519189_request-42---hmm-i-dont-knowwav.mp3",
 ]
 
-# What the recordings are known to be.
 KNOWN = {
     "alba-mackenna/a-moment-by": {"gender": "Female", "style": "Storytelling"},
     "alba-mackenna/announcer": {"gender": "Female", "style": "Announcer"},
@@ -62,7 +60,7 @@ KNOWN = {
 
 ACCENTS = {"NorthernIrish": "Northern Irish", "SouthAfrican": "South African"}
 ACCENTS |= {"NewZealand": "New Zealand"}
-NOT_REGIONS = {"English", "India"}  # leftovers in the speaker list, not places
+NOT_REGIONS = {"English", "India"}
 
 
 def vctk_speakers(path: Path) -> dict[str, dict]:
@@ -74,7 +72,7 @@ def vctk_speakers(path: Path) -> dict[str, dict]:
         sid = parts[0].lstrip("p")
         accent = ACCENTS.get(parts[3], parts[3])
         rest = parts[4:]
-        if rest[:1] == ["English"] and accent != "English":  # "Australian English Sydney"
+        if rest[:1] == ["English"] and accent != "English":
             rest = rest[1:]
         region = " ".join(rest)
         gender = {"f": "Female", "m": "Male"}[parts[2][0].lower()]
@@ -131,7 +129,7 @@ def main() -> None:
         local = dict(zip(paths, pool.map(fetch, paths), strict=True))
 
     languages = {folder: lang for folder, (_, lang, _, _) in COLLECTIONS.items()}
-    languages["voice-donations"] = ""  # volunteers from anywhere: not known per voice
+    languages["voice-donations"] = ""
     vctk = vctk_speakers(args.speaker_info)
     table: dict[str, dict] = {}
     for path in paths:

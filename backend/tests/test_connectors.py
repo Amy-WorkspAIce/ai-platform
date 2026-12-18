@@ -140,7 +140,6 @@ def test_hub_registers_an_app_and_its_tools_are_listed(client, events):
     ]
     assert set(docs.keys) == {"Bearer docs-key"}
 
-    # Updating keeps what isn't sent; a bad id or a new connector without a URL is refused.
     assert client.put("/api/connectors/docs", headers=AUTH, json={"enabled": False}).json()[
         "has_key"
     ]

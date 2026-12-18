@@ -5,7 +5,7 @@ import asyncio
 from app import connectors
 from app.connectors import ChatApp, choose_open, open_app_tool
 from app.tools import Tool, Toolset
-from tests.test_agent import AUTH, client  # noqa: F401 - the client fixture
+from tests.test_agent import AUTH, client  # noqa: F401
 
 
 def app(app_id: str, name: str, tools: int = 30, size: int = 600) -> ChatApp:
@@ -29,7 +29,6 @@ def test_big_tool_sets_open_only_what_the_chat_needs():
     assert choose_open(apps, "What's on my task board today?", [], 16384) is True
     assert [a.id for a in apps if a.open] == ["tasks"]
 
-    # an app the conversation used recently stays open
     history = [{"role": "assistant", "content": "", "tool_calls": [
         {"function": {"name": "docs_tool3", "arguments": "{}"}}]}]  # fmt: skip
     choose_open(apps, "and now?", history, 16384)
@@ -54,7 +53,7 @@ def test_open_app_loads_tools_into_the_running_chat():
     assert len([n for n in toolset.tools if n.startswith("docs_")]) == 0
 
 
-def test_context_length_setting(client):  # noqa: F811 - the fixture imported above
+def test_context_length_setting(client):  # noqa: F811
     info = client.get("/api/settings", headers=AUTH).json()["context"]
     assert info["tokens"] == info["default"] and info["chosen"] is None
     assert (

@@ -23,7 +23,6 @@ class PullState:
     downloaded: bool = False
     error: str | None = None
     started_at: float = field(default_factory=time.time)
-    # Per-layer progress; Ollama reports each blob separately.
     _layers: dict[str, tuple[int, int]] = field(default_factory=dict, repr=False)
 
     def public(self) -> dict:
@@ -47,7 +46,7 @@ class JobRegistry:
         async def wrapper() -> None:
             try:
                 await run(state)
-            except Exception as exc:  # job failures must surface in the UI, not vanish
+            except Exception as exc:
                 log.exception("Install of %s failed", model)
                 state.error = state.error or str(exc) or type(exc).__name__
             finally:
@@ -63,7 +62,6 @@ class JobRegistry:
         return bool(job and not job.done)
 
     def snapshot(self) -> list[dict]:
-        # Forget finished jobs after 10 minutes.
         cutoff = time.time() - 600
         self.jobs = {k: s for k, s in self.jobs.items() if not s.done or s.started_at > cutoff}
         return [s.public() for s in self.jobs.values()]

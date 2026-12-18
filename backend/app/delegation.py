@@ -8,7 +8,7 @@ Models page). The chat can also ask for a specific installed model by name.
 from app import catalog, hardware
 
 CAPABILITIES = {
-    "image": ("image", "image"),  # capability -> (engine, task)
+    "image": ("image", "image"),
     "video": ("image", "video"),
     "speech": ("audio", "speech"),
     "transcription": ("audio", "transcription"),

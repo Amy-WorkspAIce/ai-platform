@@ -25,20 +25,14 @@ from app.tools import Tool
 
 log = logging.getLogger(__name__)
 
-# Facts given with each message: only ones that clearly relate to it. A fact relates when its
-# meaning stands out from the rest (similarity this far above the median; measured with
-# nomic-embed-text, where greetings stay under +0.08 and real matches score +0.11 to +0.21) or,
-# without an embedding model, when it shares a meaningful word with the message. Anything else
-# the model looks up with recall_memory when it needs it.
 RECALL_LIMIT = 8
 RELEVANT_MARGIN = 0.10
-MIN_FOR_MARGIN = 5  # fewer facts than this make a poor median: match on words instead
+MIN_FOR_MARGIN = 5
 LOOKUP_LIMIT = 10
-KNOWN_LIMIT = 60  # extraction sees every fact up to this many
-EARLIER_TURNS = 6  # the user's earlier messages in the chat shown to extraction
+KNOWN_LIMIT = 60
+EARLIER_TURNS = 6
 CATEGORIES = ("personal", "preferences", "work", "projects", "people", "setup", "goals", "general")
 
-# Never remember these, even if mentioned.
 SECRET = re.compile(
     r"(api[_ -]?key|password|passwd|secret|token|private key|ssh-|BEGIN [A-Z ]*PRIVATE|"
     r"\b(?:\d[ -]*?){13,19}\b|\bhf_[A-Za-z0-9]{10,}|\bsk-[A-Za-z0-9]{10,}|\bghp_[A-Za-z0-9]{10,})",
@@ -83,15 +77,12 @@ and never list it unprompted: a greeting gets a normal greeting."""
 RECALL_HEADER = """Remembered facts that relate to this message (use them only where they help; \
 if the user corrects one, go with the correction):"""
 
-# Messages about the user as a whole ("what do you remember about me?", "based on what you
-# know about me").
 ABOUT_ME = re.compile(
     r"\b(know|remember|recall)\w*\s+(about\s+)?(me|myself)\b"
     r"|\babout me\b.*\?",
     re.I,
 )
 
-# Words that say nothing about a topic, so they don't make a fact match.
 STOPWORDS = set(
     "the and are you your yours for with this that these those was were have has had does did "
     "doing done can could would should will shall may might must not but any all about what "
@@ -101,9 +92,6 @@ STOPWORDS = set(
     "i've i'd i'll you're from into out over than then them they their our ours his her she him "
     "also too again new now".split()
 )
-
-
-# ---------------------------------------------------------------- embeddings
 
 
 def pack(vec: list[float]) -> bytes:
@@ -162,9 +150,6 @@ async def embed(app, texts: list[str], model: str) -> list[list[float]] | None:
         return None
 
 
-# ---------------------------------------------------------------- recall
-
-
 def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9']+", text.lower()) if len(w) > 2} - STOPWORDS
 
@@ -197,7 +182,6 @@ async def recall(app, query: str, limit: int = RECALL_LIMIT) -> list[dict]:
     if not facts:
         return []
     if ABOUT_ME.search(query):
-        # "What do you know about me?": everything, without relying on a tool call.
         chosen = facts[:50]
     elif scored := await _by_meaning(app, query, facts) if len(facts) >= MIN_FOR_MARGIN else None:
         median = statistics.median(s for s, _ in scored)
@@ -290,9 +274,6 @@ async def search(app, query: str) -> list[dict]:
     return [f for f in facts if q in f["text"].lower() or q in f["category"].lower()]
 
 
-# ---------------------------------------------------------------- extraction
-
-
 def _json_object(text: str) -> dict | None:
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
     start, end = text.find("{"), text.rfind("}")
@@ -327,7 +308,6 @@ async def extract(
     """Update memory from one exchange. Returns changes: [{"action", "text", "id"}] (no id
     when the update failed)."""
     db = app.state.db
-    # Every fact (or the closest when there are many), so it can update and skip duplicates.
     facts = db.list_memories()
     if len(facts) > KNOWN_LIMIT:
         scored = await _by_meaning(app, user_message, facts) or _by_words(user_message, facts)
@@ -385,7 +365,6 @@ async def extract(
             emb, emb_m = await vector(text)
             db.update_memory(item["id"], text=text, embedding=emb, embedding_model=emb_m)
             changes.append({"action": "updated", "text": text, "id": item["id"]})
-    # Also block re-adding facts just updated or removed (models sometimes do both).
     existing = {f["text"].lower() for f in db.list_memories()} | {f["text"].lower() for f in known}
     for item in data.get("add") or []:
         text = clean_fact(item.get("text") if isinstance(item, dict) else item)

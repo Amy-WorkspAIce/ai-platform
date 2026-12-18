@@ -9,7 +9,7 @@ import pytest
 
 from app import github_app
 from app.tools.workspace import ToolError
-from tests.test_agent import AUTH, client  # noqa: F401 - the client fixture
+from tests.test_agent import AUTH, client  # noqa: F401
 
 ISSUE = {"number": 7, "title": "Crash on start", "state": "open", "user": {"login": "alex"},
          "comments": 1, "labels": [{"name": "bug"}], "assignees": [], "body": "It crashes.",
@@ -115,7 +115,6 @@ def test_settings_token_and_chat_offer(client, monkeypatch):  # noqa: F811
     apps = asyncio.run(client.app.state.connectors.for_chat())
     gh = next(a for a in apps if a.id == "github")
     assert "as alex" in gh.instructions and len(gh.tools) == 11
-    # agent mode's git gets the same token
     assert client.app.state.user_settings.github().token == "ghp_good_token"
 
     client.put("/api/settings/github/enabled", headers=AUTH, json={"enabled": False})

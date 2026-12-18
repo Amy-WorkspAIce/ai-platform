@@ -6,7 +6,7 @@ export const UNCATEGORIZED = "Uncategorized";
 /** One way to narrow a list of voices: the values an item has (none means Uncategorized). */
 export type Facet<T> = { key: string; label: string; values: (item: T) => string[]; order?: string[] };
 const AGES = ["Teens", "20s", "30s", "40s", "50 and over"];
-const FEW = 12; // values shown before "more"
+const FEW = 12;
 export type Sort<T> = { label: string; key: (item: T) => string | number };
 
 const one = (v: string | number | undefined | null) => (v === undefined || v === null || v === "" ? [] : [String(v)]);
@@ -58,7 +58,7 @@ export function useVoiceFilters<T>(
   const [selected, setSelected] = useState<Selected>({});
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState(0);
-  useEffect(() => setSelected({}), [resetKey]); // another model's voices: start over
+  useEffect(() => setSelected({}), [resetKey]);
   const q = query.trim().toLowerCase();
 
   const valuesOf = (facet: Facet<T>, item: T) => {
@@ -81,7 +81,6 @@ export function useVoiceFilters<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, selected, q, sort]);
 
-  // Every facet with at least one labelled voice, its values (most common first), and counts.
   const groups = useMemo(
     () =>
       facets
@@ -147,7 +146,6 @@ export function VoiceFilterBar<T>({ state, total, label }: { state: FilterState<
             <span className="muted small"> · showing {matching.length} of {total}</span>
           </summary>
           {groups.map(({ facet, values, counts }) => {
-            // Long lists (regions) show the most common values, any picked ones, and Uncategorized.
             const open = expanded.includes(facet.key) || values.length <= FEW + 2;
             const shown = open
               ? values

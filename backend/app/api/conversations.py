@@ -24,7 +24,7 @@ class ConversationCreate(BaseModel):
 class ConversationUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     model: str | None = None
-    folder_id: str | None = None  # "" = move out of its folder
+    folder_id: str | None = None
 
 
 class MessageCreate(BaseModel):
@@ -93,7 +93,6 @@ def add_message(conv_id: str, body: MessageCreate, db: Database = Depends(get_db
 
 
 class TurnRef(BaseModel):
-    # Which of the chat's user messages, counting from 0 (the UI knows positions, not ids).
     user_index: int = Field(ge=0)
 
 
@@ -119,8 +118,6 @@ def fork(conv_id: str, body: TurnRef, db: Database = Depends(get_db)) -> dict:
         raise HTTPException(404, "No such message in this chat")
     return conv
 
-
-# ---- folders ----
 
 folders = APIRouter(prefix="/api/folders", dependencies=[Depends(require_api_key)])
 

@@ -23,7 +23,7 @@ class ProviderError(ValueError):
 
 class ProviderRegistry:
     def __init__(self, providers: list[Provider], store: Path | None = None):
-        self._fixed = {p.name: p for p in providers}  # Ollama and AMY_PROVIDERS
+        self._fixed = {p.name: p for p in providers}
         self._store = store
         self._saved: list[dict] = self._load()
         self._providers: dict[str, Provider] = {}
@@ -39,8 +39,6 @@ class ProviderRegistry:
             for p in settings.providers
         ]
         return cls(providers, settings.data_dir / "secrets" / "providers.json")
-
-    # ------------------------------------------------------------- saved providers
 
     def _load(self) -> list[dict]:
         if self._store is None or not self._store.exists():
@@ -134,8 +132,6 @@ class ProviderRegistry:
         self._saved = [p for p in self._saved if p["name"] != name]
         self._save()
         self._rebuild()
-
-    # ------------------------------------------------------------- lookups
 
     def all(self) -> list[Provider]:
         return list(self._providers.values())

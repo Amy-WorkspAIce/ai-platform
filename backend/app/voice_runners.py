@@ -13,7 +13,6 @@ from app import delegation
 from app.catalog import speech
 from app.voice_meta import REPO, key
 
-# Runtimes whose voice copying needs the sample's transcript.
 NEEDS_TEXT = {"tts-f5", "tts-omnivoice", "tts-neutts", "tts-kitten", "tts-transformers"}
 KYUTAI_BUILT_IN = ("vctk/", "alba-mackenna/")
 MAX_SUGGESTED = 5
@@ -23,7 +22,7 @@ def kinds(runtime: str | None, repo: str) -> list[str]:
     """The kinds of custom voice a model can use: "clone" and/or "design"."""
     style = speech.style_for(runtime, repo, []) or ""
     out = []
-    if "cop" in style:  # "copied from your sample", "can copy a voice", "describe or copy"
+    if "cop" in style:
         out.append("clone")
     if "describe" in style:
         out.append("design")
@@ -39,7 +38,7 @@ def kyutai_voice(library_path: str) -> str | None:
     """Kyutai TTS 1.6B's own id for a library voice it has built in (None if it hasn't)."""
     if not key(library_path).startswith(KYUTAI_BUILT_IN):
         return None
-    return library_path.replace("_enhanced.wav", ".wav")  # it has the original recordings
+    return library_path.replace("_enhanced.wav", ".wav")
 
 
 def installed(app) -> list[dict]:

@@ -22,7 +22,7 @@ GITHUB_USER = "https://api.github.com/user"
 class HuggingFaceAuth:
     token: str | None
     username: str | None
-    source: str | None  # "env" | "ui" | None
+    source: str | None
 
 
 @dataclass
@@ -30,7 +30,7 @@ class GitHubAuth:
     token: str | None
     username: str | None
     scopes: list[str]
-    source: str | None  # "env" | "ui" | None
+    source: str | None
 
 
 class UserSettings:
@@ -42,8 +42,6 @@ class UserSettings:
         self._prefs_file = data_dir / "settings.json"
         self._env_hf_token = env_hf_token
         self._env_github_token = env_github_token
-
-    # ---- preferences (non-secret) ----
 
     def _prefs(self) -> dict:
         try:
@@ -117,8 +115,6 @@ class UserSettings:
         prefs["web_access"] = enabled
         self._save_prefs(prefs)
 
-    # ---- GitHub (the GitHub connected app and agent mode's git) ----
-
     def github(self) -> GitHubAuth:
         if self._env_github_token:
             return GitHubAuth(self._env_github_token, None, [], "env")
@@ -148,8 +144,6 @@ class UserSettings:
         prefs = self._prefs()
         prefs["github_enabled"] = enabled
         self._save_prefs(prefs)
-
-    # ---- Hugging Face ----
 
     def huggingface(self) -> HuggingFaceAuth:
         if self._env_hf_token:

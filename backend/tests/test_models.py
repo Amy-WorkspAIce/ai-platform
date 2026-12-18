@@ -42,7 +42,7 @@ def test_assess_fit(size, hw, fit):
 
 def test_recommendations_pick_largest_gpu_fit():
     recs = catalog.build(RTX_2080_TI, set())["recommendations"]
-    assert recs["chat"][0] == "qwen3:8b"  # 14b needs ~11.7 GB with overhead
+    assert recs["chat"][0] == "qwen3:8b"
     assert recs["image"][0] == "flux2-klein-4b"
     assert recs["speech"] == ["kokoro-82m"]
     for tags in recs.values():
@@ -90,7 +90,7 @@ def test_pull_progress_aggregates_layers():
     apply_progress(s, {"status": "pulling a", "digest": "a", "total": 100, "completed": 100})
     assert (s.completed, s.total, s.downloaded) == (100, 400, False)
     apply_progress(s, {"status": "success"})
-    assert s.downloaded and not s.done  # done only after warm-up
+    assert s.downloaded and not s.done
     assert s.completed == 400 and s.error is None
 
 

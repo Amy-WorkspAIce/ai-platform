@@ -103,7 +103,6 @@ def client(tmp_path, monkeypatch):
     with TestClient(create_app(settings)) as c:
         c.fake = FakeEngines()
         monkeypatch.setattr(c.app.state.engines, "call", c.fake)
-        # Pretend the image worker is running (so results get "parked"); already exited for shutdown.
         running = SimpleNamespace(proc=SimpleNamespace(returncode=0))
         monkeypatch.setattr(c.app.state.engines, "workers", {"image": running})
         yield c
@@ -118,16 +117,13 @@ def chat(client, turns, message="hi", conversation_id=None):
     return events, seen
 
 
-# ---- routing ----
-
-
 def test_best_installed_pinned_and_requested(client):
     app = client.app
     assert delegation.choose(app, "image") is None
     install(app, "image", "sd15")
     install(app, "image", "flux2-klein-4b")
     ranked = [m["id"] for m in delegation.installed_for(app, "image")]
-    assert ranked[0] == "image/flux2-klein-4b"  # more capable, still fits 11 GB
+    assert ranked[0] == "image/flux2-klein-4b"
     assert delegation.choose(app, "image")["id"] == "image/flux2-klein-4b"
     assert delegation.choose(app, "image", requested="Stable Diffusion 1.5")["id"] == "image/sd15"
     r = client.put(
@@ -162,9 +158,6 @@ def test_web_access_setting(client):
     assert "turned off in Settings" in seen[0]["messages"][0]["content"]
 
 
-# ---- delegated work ----
-
-
 def test_generate_then_edit_image(client):
     install(client.app, "image", "flux2-klein-4b")
     events, seen = chat(
@@ -178,8 +171,8 @@ def test_generate_then_edit_image(client):
     image_id = result["attachments"][0]["id"]
     assert result["ok"] and result["attachments"][0]["type"] == "image"
     gen = [p for path, p in client.fake.calls if path == "/generate"][0]
-    assert gen["width"] > gen["height"]  # wide
-    assert image_id in seen[1]["messages"][-1]["content"]  # the model learns the id
+    assert gen["width"] > gen["height"]
+    assert image_id in seen[1]["messages"][-1]["content"]
 
     conv = events[0]["conversation_id"]
     events, _ = chat(
@@ -243,9 +236,7 @@ def test_generate_video_and_speak(client):
 def test_missing_model_is_explained_to_the_model(client):
     install(client.app, "image", "sd15")
     events, seen = chat(client, [tool_call("generate_video", {"prompt": "x"}), [{"content": "ok"}]])
-    assert (
-        "Unknown tool" in seen[1]["messages"][-1]["content"]
-    )  # no video model -> tool not offered
+    assert "Unknown tool" in seen[1]["messages"][-1]["content"]
 
 
 def test_model_without_tools_falls_back_to_plain_chat(client):
@@ -298,7 +289,7 @@ def test_default_voice_is_used_when_none_is_asked_for(client):
         headers=AUTH,
         json={"model": "audio/kokoro-82m", "input": "hi", "voice": "af_bella"},
     )
-    assert client.fake.calls[-1][1]["voice"] == "af_bella"  # an explicit voice wins
+    assert client.fake.calls[-1][1]["voice"] == "af_bella"
 
 
 def test_auto_speaks_with_the_chosen_model_and_its_voice(client):
@@ -325,7 +316,6 @@ def test_auto_speaks_with_the_chosen_model_and_its_voice(client):
     payload = client.fake.calls[-1][1]
     assert chosen.split("/")[-1] in payload["model_dir"] and payload["voice"] == "Ryan"
 
-    # Another model doesn't have Ryan: it speaks in its own default rather than failing over.
     client.post("/v1/audio/speech", headers=AUTH, json={"model": other, "input": "hi"})
     assert client.fake.calls[-1][1]["voice"] is None
 
@@ -373,6 +363,5 @@ def test_media_tools_log_the_model_they_hand_work_to(tmp_path, monkeypatch):
         "failed",
         "GPU on fire",
     )
-    # Tools that don't hand work to another model are left as they are.
     web = Tool("web_search", "", {}, draw)
     assert subagents.track_media(app, web, tracker) is web

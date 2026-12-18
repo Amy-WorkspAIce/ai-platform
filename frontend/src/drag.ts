@@ -144,7 +144,7 @@ export function useDrag<T>(options: Options<T>) {
       const cur = session.current;
       if (!cur?.active) return;
       autoScroll(cur.x, cur.y);
-      const t = targetAt(cur.x, cur.y); // what's under the pointer changes as things scroll
+      const t = targetAt(cur.x, cur.y);
       mark(t?.el ?? null);
       cur.frame = requestAnimationFrame(tick);
     };
@@ -159,7 +159,7 @@ export function useDrag<T>(options: Options<T>) {
     const moved = Math.hypot(s.x - s.startX, s.y - s.startY);
     if (!s.active) {
       if (s.touch) {
-        if (moved > TOUCH_SLOP) end(false); // they're scrolling, not dragging
+        if (moved > TOUCH_SLOP) end(false);
       } else if (moved > MOUSE_SLOP) begin();
       return;
     }
@@ -175,7 +175,6 @@ export function useDrag<T>(options: Options<T>) {
     if (!s || e.pointerId !== s.pointerId) return;
     if (s.active) {
       const t = targetAt(e.clientX, e.clientY);
-      // The click that follows letting go shouldn't open the item.
       const swallow = (ev: Event) => {
         ev.stopPropagation();
         ev.preventDefault();
@@ -201,7 +200,6 @@ export function useDrag<T>(options: Options<T>) {
     if (e.key === "Escape") cancel();
   }
 
-  // While dragging with a finger, stop the page from scrolling under it.
   function touchmove(e: TouchEvent) {
     if (session.current?.active) e.preventDefault();
   }
@@ -232,7 +230,6 @@ export function useDrag<T>(options: Options<T>) {
       "data-drag": "",
       onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
         if (disabled || e.button !== 0 || session.current) return;
-        // Not from inside a text box or a control nested in the item.
         const t = e.target as HTMLElement;
         if (t !== e.currentTarget && t.closest("input, textarea, select, [contenteditable], [data-no-drag]")) return;
         const touch = e.pointerType !== "mouse";
@@ -248,7 +245,6 @@ export function useDrag<T>(options: Options<T>) {
         window.addEventListener("contextmenu", contextmenu);
         if (touch) session.current.timer = window.setTimeout(begin, LONG_PRESS);
       },
-      // The browser's own drag would fight this one (links and images start it).
       onDragStart: (e: React.DragEvent) => e.preventDefault(),
     };
   }

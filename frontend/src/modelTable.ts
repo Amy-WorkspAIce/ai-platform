@@ -11,13 +11,12 @@ export function loadModelTable(api: Api, refresh = false): Promise<ModelTable> {
     const request = api.catalogModels();
     cached = request;
     request.catch(() => {
-      if (cached === request) cached = null; // let the next call retry
+      if (cached === request) cached = null;
     });
   }
   return cached;
 }
 
-// Lower is better. "Runs fully on the GPU" and "small enough for the CPU" are equally good.
 const FIT_TIER: Record<Fit, number> = { gpu: 0, light: 0, partial: 1, cpu: 2, unknown: 3, too_large: 4 };
 
 function tier(r: ModelRow): number {
@@ -29,8 +28,7 @@ function tier(r: ModelRow): number {
 const capability = (r: ModelRow) => r.needed_gb ?? r.size_gb ?? 0;
 export const downloads = (r: ModelRow) => r.downloads ?? r.popularity ?? 0;
 
-// Perfect-match score weights. Keep in sync with backend/app/catalog/__init__.py.
-const POPULARITY_WEIGHT = 0.12; // per order of magnitude of downloads
+const POPULARITY_WEIGHT = 0.12;
 const POPULARITY_CAP = 100_000_000;
 const CURATED_BONUS = 0.25;
 const AGE_GRACE_DAYS = 180;
@@ -84,11 +82,8 @@ function compare(sort: SortKey): (a: ModelRow, b: ModelRow) => number {
     case "size_desc":
       return by((r) => -(r.size_gb ?? -1));
     case "fit":
-      // Most headroom first.
       return by(tier, (r) => r.needed_gb ?? Infinity);
     default: {
-      // Perfect match: runs well first; then the best overall pick (capability, then
-      // popularity and recency). A 0.6B model fits, but an 8B that also fits is far better.
       const now = Date.now() / 1000;
       return by(tier, (r) => -matchScore(r, now), (r) => -downloads(r));
     }

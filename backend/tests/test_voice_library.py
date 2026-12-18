@@ -11,7 +11,7 @@ from app import serve
 from app import voice_library as library
 from app.engines import EngineError, extract_package
 from tests.test_custom_voices import answer_voices, wav
-from tests.test_delegation import AUTH, client, install  # noqa: F401 - fixture
+from tests.test_delegation import AUTH, client, install  # noqa: F401
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "app" / "engines"))
 import speech_base  # noqa: E402
@@ -24,8 +24,8 @@ FILES = [
     "voice-donations/Selfie.wav",
     "voice-donations/0a67.wav",
     "voice-zero/caro_davy.wav",
-    "expresso/ex01-ex02_default_001_channel1_168s.wav",  # non-commercial: left out
-    "ears/p001/freeform_speech_01.wav",  # non-commercial: left out
+    "expresso/ex01-ex02_default_001_channel1_168s.wav",
+    "ears/p001/freeform_speech_01.wav",
 ]
 
 
@@ -60,7 +60,7 @@ def fake_library(monkeypatch):
 
     monkeypatch.setattr(library, "listing", listing)
     monkeypatch.setattr(library, "download", download)
-    monkeypatch.setattr(media, "_suggested_runners", no_suggestions)  # no catalog fetch
+    monkeypatch.setattr(media, "_suggested_runners", no_suggestions)
 
 
 def test_install_a_library_voice(client, fake_library):  # noqa: F811
@@ -79,7 +79,6 @@ def test_install_a_library_voice(client, fake_library):  # noqa: F811
     assert missing.status_code == 404
     listed = {v["id"]: v for v in client.get("/api/voices/library", headers=AUTH).json()["voices"]}
     assert listed["voice-zero/caro_davy.wav"]["installed"] == voice["id"]
-    # It's an ordinary custom voice: offered to models that copy voices, with its sample.
     assert client.get(f"/api/voices/{voice['id']}/sample", headers=AUTH).status_code == 200
 
 
@@ -99,7 +98,6 @@ def test_voice_details_get_labels(client):  # noqa: F811
     answer_voices(client, {"voices": voices, "details": details, "accepts": []})
     r = client.get("/api/audio/voices?model=audio/kyutai/tts-1.6b-en_fr", headers=AUTH)
     got = r.json()["details"]
-    # A set's name moves out of "language"; labels the voice repo has are added.
     assert got["F1"] == {"name": "Female 1", "gender": "Female", "group": "Voices"}
     assert got["vctk/p225_023.wav"] == {
         "name": "Speaker 225",
@@ -120,7 +118,7 @@ def test_library_voices_carry_labels(client, fake_library):  # noqa: F811
     donor = voices["voice-donations/0a67.wav"]
     assert donor["language"] == "" and donor["estimated"] is True and donor["gender"]
     r = client.post("/api/voices/library", headers=AUTH, json={"id": "voice-zero/caro_davy.wav"})
-    assert r.json()["meta"]["gender"] == "Female"  # kept once installed
+    assert r.json()["meta"]["gender"] == "Female"
 
 
 def test_starter_voices_only_when_downloaded(monkeypatch):
@@ -199,10 +197,10 @@ def test_library_says_which_models_speak_each_voice(client, fake_library, monkey
     assert all(v["runs_on"] == [] for v in listing["voices"])
 
     for repo, runtime in (
-        ("kyutai/tts-1.6b-en_fr", "tts-kyutai"),  # VCTK and Alba voices built in
-        ("Qwen/Qwen3-TTS-12Hz-0.6B-Base", "tts-qwen"),  # copies any sample
-        ("SWivid/F5-TTS", "tts-f5"),  # copies, but needs the sample's words
-        ("Supertone/supertonic-3", "tts-supertonic"),  # its own voices only
+        ("kyutai/tts-1.6b-en_fr", "tts-kyutai"),
+        ("Qwen/Qwen3-TTS-12Hz-0.6B-Base", "tts-qwen"),
+        ("SWivid/F5-TTS", "tts-f5"),
+        ("Supertone/supertonic-3", "tts-supertonic"),
     ):
         cfg = {"task": "speech", "runtime": runtime, "backend": runtime.removeprefix("tts-")}
         install(client.app, "audio", repo, {"tag": repo, "size_gb": 1, "engine_config": cfg})
@@ -214,13 +212,12 @@ def test_library_says_which_models_speak_each_voice(client, fake_library, monkey
         "audio/SWivid/F5-TTS": "copies_with_text",
     }
     runs = {v["id"]: set(v["runs_on"]) for v in listing["voices"]}
-    # No speech-to-text model to write down the words, so F5 can't take them yet.
     assert runs["vctk/p225_023_enhanced.wav"] == {
         "audio/kyutai/tts-1.6b-en_fr",
         "audio/Qwen/Qwen3-TTS-12Hz-0.6B-Base",
     }
     assert runs["voice-zero/caro_davy.wav"] == {"audio/Qwen/Qwen3-TTS-12Hz-0.6B-Base"}
-    assert listing["suggested"] == []  # every voice has a model
+    assert listing["suggested"] == []
 
     rows = [
         {"tag": "kokoro-82m", "name": "Kokoro", "runtime": None},
@@ -262,14 +259,13 @@ def test_your_voices_say_where_they_can_be_used(client, fake_library, monkeypatc
     for repo, runtime in (
         ("kyutai/tts-1.6b-en_fr", "tts-kyutai"),
         ("Qwen/Qwen3-TTS-12Hz-0.6B-Base", "tts-qwen"),
-        ("SWivid/F5-TTS", "tts-f5"),  # no transcripts here, so no use for these clones
+        ("SWivid/F5-TTS", "tts-f5"),
     ):
         cfg = {"task": "speech", "runtime": runtime, "backend": runtime.removeprefix("tts-")}
         install(client.app, "audio", repo, {"tag": repo, "size_gb": 1, "engine_config": cfg})
     got = client.get("/api/voices/runners", headers=AUTH).json()
     qwen = "audio/Qwen/Qwen3-TTS-12Hz-0.6B-Base"
     kyutai = "audio/kyutai/tts-1.6b-en_fr"
-    # Kyutai 1.6B speaks the VCTK speaker with its own built-in copy.
     assert sorted(got["voices"][vctk["id"]], key=lambda w: w["model"]) == [
         {"model": qwen, "voice": vctk["id"]},
         {"model": kyutai, "voice": "vctk/p225_023.wav"},

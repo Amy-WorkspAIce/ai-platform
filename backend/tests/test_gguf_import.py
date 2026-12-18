@@ -67,7 +67,7 @@ def test_gated_gguf_is_downloaded_and_created(tmp_path):
     assert state.error is None and state.status == "success"
     assert state.completed == len(GGUF)
     assert ("POST", "/api/create") in calls and ("POST", "/api/generate") in calls
-    assert list((tmp_path / "cache").iterdir()) == []  # the download is cleaned up
+    assert list((tmp_path / "cache").iterdir()) == []
 
 
 def test_split_files_and_denied_access_are_explained(tmp_path):

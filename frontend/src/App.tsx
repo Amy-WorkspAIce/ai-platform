@@ -23,8 +23,6 @@ export function App() {
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("chat");
   const [rulesScope, setRulesScope] = useState("global");
-  // chatKey remounts ChatView on explicit navigation only, so a chat that saves itself
-  // mid-stream (getting an id) isn't remounted.
   const [chat, setChat] = useState<{ key: number; id: string | null; folderId: string | null }>({
     key: 0,
     id: null,
@@ -77,7 +75,6 @@ export function App() {
     if (!key) return;
     void refreshModels();
     void refreshConversations();
-    // Prefetch the model table so the Models page opens instantly.
     loadModelTable(api).catch(() => undefined);
   }, [key, api, refreshModels, refreshConversations]);
 

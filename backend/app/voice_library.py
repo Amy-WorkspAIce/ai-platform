@@ -17,8 +17,6 @@ from app.catalog.live import HF_API, hf_headers
 REPO = voice_meta.REPO
 TTL = 24 * 3600
 
-# Folder -> (collection, language, license, credit). Each voice's own labels (gender, accent,
-# and so on) come from ``app.voice_meta``.
 COLLECTIONS = {
     "alba-mackenna": ("Alba MacKenna", "English", "CC BY 4.0", "Voice acting by Alba MacKenna"),
     "voice-zero": ("LibriVox readers", "English", "CC0", "Voice-Zero, from LibriVox"),

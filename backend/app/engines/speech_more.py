@@ -101,7 +101,7 @@ class Kitten(Backend):
         self.model = KittenTTS(str(model_dir), **kwargs)
         if self._kitten2(model_dir):
             self.accepts = ("clone",)
-            self.needs_text = True  # otherwise it downloads Whisper to transcribe the clip
+            self.needs_text = True
 
     @staticmethod
     def _kitten2(model_dir: Path) -> bool:
@@ -109,7 +109,7 @@ class Kitten(Backend):
 
     @classmethod
     def prepare(cls, dest: Path, config: dict) -> None:
-        if cls._kitten2(dest):  # its vocoder comes from Chatterbox Turbo, by name
+        if cls._kitten2(dest):
             snapshot("ResembleAI/chatterbox-turbo", ["s3gen_meanflow.safetensors"])
 
     def voices(self):
@@ -142,8 +142,6 @@ class Kitten(Backend):
         return numpy(wav), self.model.sample_rate
 
 
-# Kyutai TTS 1.6B speaks in voices from kyutai/tts-voices, as precomputed embeddings: about
-# 120 of them (the donated voices, 228 more, can be added from the voice library).
 KYUTAI_VOICES = [
     "alba-mackenna/*.safetensors",
     "unmute-prod-website/*.safetensors",
@@ -169,7 +167,6 @@ class Kyutai(Backend):
             tokenizer=model_dir / cfg["tokenizer_name"],
             config_path=model_dir / "config.json",
         )
-        # The 1.6B model takes 32 codebooks; the 0.75B one only has 16.
         n_q = min(32, (info.lm_config or {}).get("n_q", 32))
         self.tts = TTSModel.from_checkpoint_info(info, n_q=n_q, temp=0.6, device=device())
         if self.tts.multi_speaker:
@@ -186,7 +183,6 @@ class Kyutai(Backend):
 
     @staticmethod
     def prepare(dest: Path, config: dict) -> None:
-        # The library tells the two apart only once loaded; both kinds of voice are small.
         snapshot(VOICE_REPO, KYUTAI_VOICES)
         fetch_starters()
 
@@ -328,7 +324,6 @@ class Parler(Backend):
         return numpy(audio), self.model.config.sampling_rate
 
 
-# MeloTTS: model repo -> (language code, the BERT it loads by name).
 MELO = {
     "english": ("EN", "bert-base-uncased"),
     "english-v2": ("EN_V2", "bert-base-uncased"),
@@ -339,7 +334,6 @@ MELO = {
     "french": ("FR", "dbmdz/bert-base-french-europeana-cased"),
     "korean": ("KR", "kykim/bert-kor-base"),
 }
-# MeloTTS loads every language's tokenizer when it's imported, whatever the model's language.
 MELO_TOKENIZERS = (
     "bert-base-uncased",
     "bert-base-multilingual-uncased",
@@ -399,7 +393,6 @@ class Melo(Backend):
         from transformers import AutoModelForMaskedLM, AutoTokenizer
 
         _, bert = cls.language(config)
-        # Loading them once with the network on puts exactly the files they need in the cache.
         for name in MELO_TOKENIZERS:
             AutoTokenizer.from_pretrained(name)
         AutoModelForMaskedLM.from_pretrained(bert)
@@ -408,7 +401,7 @@ class Melo(Backend):
 
             for pkg in ("averaged_perceptron_tagger_eng", "cmudict"):
                 nltk.download(pkg, quiet=True)
-        except Exception:  # noqa: BLE001, S110 - English text normalisation fetches these too
+        except Exception:  # noqa: BLE001, S110
             pass
 
     def voices(self):
@@ -673,7 +666,6 @@ class VibeVoice(Backend):
             or self.presets.get("en-Emma_woman")
             or next(iter(self.presets.values()))
         )
-        # Microsoft's own preset files: prompt caches pickled with transformers classes.
         cached = torch.load(path, map_location=device(), weights_only=False)  # noqa: S614
         inputs = self.processor.process_input_with_cached_prompt(
             text=text.replace("’", "'"),
@@ -785,7 +777,6 @@ class Csm(Backend):
         return numpy(audio[0]), 24000
 
 
-# transformers model types with their own class (see speech_worker.Transformers).
 TRANSFORMERS: dict[str, type[Backend]] = {"csm": Csm}
 
 BACKENDS: dict[str, type[Backend]] = {

@@ -148,15 +148,12 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
-# Columns added after the first release: (table, column, definition).
 MIGRATIONS = [
-    ("messages", "meta", "TEXT"),  # tool calls, tool results (JSON)
-    ("conversations", "settings", "TEXT"),  # mode, workspace, web (JSON)
+    ("messages", "meta", "TEXT"),
+    ("conversations", "settings", "TEXT"),
     ("conversations", "folder_id", "TEXT"),
-    # Context management: summary of messages up to (and including) summary_upto.
     ("conversations", "summary", "TEXT"),
     ("conversations", "summary_upto", "TEXT"),
-    # Voices installed from the voice library: where they came from, and the credit owed.
     ("voices", "source", "TEXT"),
     ("voices", "credit", "TEXT"),
 ]
@@ -173,7 +170,6 @@ class Database:
                 cols = {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}
                 if column not in cols:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
-            # Sub-agents still "running" belonged to a process that has since stopped.
             db.execute(
                 "UPDATE subagents SET status = 'stopped', result = 'Stopped when Amy restarted', "
                 "finished_at = started_at WHERE status = 'running'"
@@ -189,8 +185,6 @@ class Database:
                 yield conn
         finally:
             conn.close()
-
-    # ---- conversations ----
 
     def list_conversations(self, limit: int = 200) -> list[dict]:
         with self.connect() as db:
@@ -238,14 +232,14 @@ class Database:
             and v is not None
         }
         if allowed.get("folder_id") == "":
-            allowed["folder_id"] = None  # unfile
+            allowed["folder_id"] = None
         if "settings" in allowed:
             allowed["settings"] = json.dumps(allowed["settings"])
         if allowed:
             sets = ", ".join(f"{k} = :{k}" for k in allowed)
             with self.connect() as db:
                 db.execute(
-                    f"UPDATE conversations SET {sets}, updated_at = :now WHERE id = :id",  # noqa: S608 - keys whitelisted
+                    f"UPDATE conversations SET {sets}, updated_at = :now WHERE id = :id",  # noqa: S608
                     allowed | {"id": conv_id, "now": time.time()},
                 )
         return self.get_conversation(conv_id)
@@ -353,8 +347,6 @@ class Database:
                 )
         return self.get_conversation(new)
 
-    # ---- images ----
-
     def add_image(self, image_id: str, model: str, prompt: str, params: dict) -> dict:
         row = {
             "id": image_id,
@@ -379,8 +371,6 @@ class Database:
     def delete_image(self, image_id: str) -> bool:
         with self.connect() as db:
             return db.execute("DELETE FROM images WHERE id = ?", (image_id,)).rowcount > 0
-
-    # ---- videos ----
 
     def add_video(self, video_id: str, model: str, prompt: str, params: dict) -> dict:
         row = {
@@ -407,8 +397,6 @@ class Database:
         with self.connect() as db:
             return db.execute("DELETE FROM videos WHERE id = ?", (video_id,)).rowcount > 0
 
-    # ---- audio ----
-
     def add_audio(self, audio_id: str, model: str, text: str, params: dict) -> dict:
         row = {
             "id": audio_id,
@@ -431,8 +419,6 @@ class Database:
     def delete_audio(self, audio_id: str) -> bool:
         with self.connect() as db:
             return db.execute("DELETE FROM audio WHERE id = ?", (audio_id,)).rowcount > 0
-
-    # ---- custom voices ----
 
     def add_voice(
         self,
@@ -480,14 +466,12 @@ class Database:
         if fields:
             sets = ", ".join(f"{k} = :{k}" for k in fields)
             with self.connect() as db:
-                db.execute(f"UPDATE voices SET {sets} WHERE id = :id", fields | {"id": voice_id})  # noqa: S608 - fixed column names
+                db.execute(f"UPDATE voices SET {sets} WHERE id = :id", fields | {"id": voice_id})  # noqa: S608
         return self.get_voice(voice_id)
 
     def delete_voice(self, voice_id: str) -> bool:
         with self.connect() as db:
             return db.execute("DELETE FROM voices WHERE id = ?", (voice_id,)).rowcount > 0
-
-    # ---- folders ----
 
     def list_folders(self) -> list[dict]:
         with self.connect() as db:
@@ -520,7 +504,7 @@ class Database:
         with self.connect() as db:
             if allowed:
                 sets = ", ".join(f"{k} = :{k}" for k in allowed)
-                db.execute(f"UPDATE folders SET {sets} WHERE id = :id", allowed | {"id": folder_id})  # noqa: S608 - keys whitelisted
+                db.execute(f"UPDATE folders SET {sets} WHERE id = :id", allowed | {"id": folder_id})  # noqa: S608
             row = db.execute("SELECT * FROM folders WHERE id = ?", (folder_id,)).fetchone()
         return dict(row) | {"collapsed": bool(row["collapsed"])} if row else None
 
@@ -533,8 +517,6 @@ class Database:
             deleted = db.execute("DELETE FROM folders WHERE id = ?", (folder_id,)).rowcount > 0
         self.delete_scope(f"folder:{folder_id}")
         return deleted
-
-    # ---- per-chat details: memory log and sub-agents ----
 
     def log_memory(
         self,
@@ -614,8 +596,6 @@ class Database:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    # ---- memories ----
-
     def list_memories(self, user_id: str = "default") -> list[dict]:
         with self.connect() as db:
             rows = db.execute(
@@ -665,7 +645,7 @@ class Database:
         with self.connect() as db:
             if allowed:
                 sets = ", ".join(f"{k} = :{k}" for k in allowed)
-                query = f"UPDATE memories SET {sets} WHERE id = :id"  # noqa: S608 - keys whitelisted
+                query = f"UPDATE memories SET {sets} WHERE id = :id"  # noqa: S608
                 db.execute(query, allowed | {"id": memory_id})
             row = db.execute("SELECT * FROM memories WHERE id = ?", (memory_id,)).fetchone()
         return dict(row) if row else None
@@ -685,8 +665,6 @@ class Database:
     def delete_all_memories(self, user_id: str = "default") -> int:
         with self.connect() as db:
             return db.execute("DELETE FROM memories WHERE user_id = ?", (user_id,)).rowcount
-
-    # ---- connectors ----
 
     def list_connectors(self) -> list[dict]:
         with self.connect() as db:
@@ -708,7 +686,6 @@ class Database:
             exists = db.execute("SELECT 1 FROM connectors WHERE id = ?", (connector_id,)).fetchone()
             if exists:
                 if fields:
-                    # Column names come from the fixed list above.
                     sets = ", ".join(f"{k} = ?" for k in fields)
                     sql = f"UPDATE connectors SET {sets} WHERE id = ?"  # noqa: S608
                     db.execute(sql, (*fields.values(), connector_id))
@@ -727,15 +704,13 @@ class Database:
         with self.connect() as db:
             return db.execute("DELETE FROM connectors WHERE id = ?", (connector_id,)).rowcount > 0
 
-    # ---- rules ----
-
     def list_rules(self, scopes: list[str] | None = None) -> list[dict]:
         with self.connect() as db:
             if scopes is None:
                 rows = db.execute("SELECT * FROM rules ORDER BY created_at").fetchall()
             else:
                 marks = ",".join("?" * len(scopes))
-                query = f"SELECT * FROM rules WHERE scope IN ({marks}) ORDER BY created_at"  # noqa: S608 - placeholders only
+                query = f"SELECT * FROM rules WHERE scope IN ({marks}) ORDER BY created_at"  # noqa: S608
                 rows = db.execute(query, scopes).fetchall()
         return [_rule(r) for r in rows]
 
@@ -772,7 +747,7 @@ class Database:
                 allowed["enabled"] = int(bool(allowed["enabled"]))
             sets = ", ".join(f"{k} = :{k}" for k in allowed)
             with self.connect() as db:
-                query = f"UPDATE rules SET {sets}, updated_at = :now WHERE id = :id"  # noqa: S608 - keys whitelisted
+                query = f"UPDATE rules SET {sets}, updated_at = :now WHERE id = :id"  # noqa: S608
                 db.execute(query, allowed | {"id": rule_id, "now": time.time()})
         return self.get_rule(rule_id)
 
@@ -791,7 +766,7 @@ class Database:
             return set()
         marks = ",".join("?" * len(scopes))
         with self.connect() as db:
-            query = f"SELECT rule_id FROM rule_exclusions WHERE scope IN ({marks})"  # noqa: S608 - placeholders only
+            query = f"SELECT rule_id FROM rule_exclusions WHERE scope IN ({marks})"  # noqa: S608
             rows = db.execute(query, scopes).fetchall()
         return {r["rule_id"] for r in rows}
 

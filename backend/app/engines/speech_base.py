@@ -22,7 +22,6 @@ from pathlib import Path
 
 DEFAULT = "default"
 
-# Ready-made described voices, for models that make a voice from a description.
 DESIGNS = {
     "Warm narrator": "A middle-aged man with a warm, deep and calm voice, like an audiobook "
     "narrator.",
@@ -34,8 +33,6 @@ DESIGNS = {
 }
 
 VOICE_REPO = "kyutai/tts-voices"
-# name -> (file in VOICE_REPO, its transcript, gender). Voice-Zero (LibriVox) is CC0; Alba
-# MacKenna's recordings are CC BY 4.0.
 STARTERS = {
     "Alba": (
         "alba-mackenna/a-moment-by.wav",
@@ -78,7 +75,7 @@ def available_starters() -> dict[str, str]:
     for name, (path, _, _) in STARTERS.items():
         try:
             found[name] = hub_file(VOICE_REPO, path)
-        except Exception:  # noqa: BLE001, S112 - not downloaded
+        except Exception:  # noqa: BLE001, S112
             continue
     return found
 
@@ -123,10 +120,8 @@ def read_json(path: Path) -> dict:
 
 
 class Backend:
-    # Which custom voice kinds this backend accepts, and whether clones need a transcript.
     accepts: tuple[str, ...] = ()
     needs_text = False
-    # Only copies voices: offer the starter voices as built-in ones.
     starters = False
 
     def __init__(self, model_dir: Path, config: dict):

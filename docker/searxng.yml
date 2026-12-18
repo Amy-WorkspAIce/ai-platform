@@ -1,15 +1,9 @@
-# SearXNG bundled inside the Amy container: a private meta-search engine that only Amy
-# talks to (127.0.0.1). It queries several engines at once, so one engine throttling the
-# server doesn't break web search.
 use_default_settings:
   engines:
-    remove:          # Tor-only engines; they can't work here
+    remove:
       - ahmia
       - torch
 
-# SearXNG's defaults enable only three web engines (Brave, DuckDuckGo, Google CSE), and
-# Brave and DuckDuckGo often throttle or CAPTCHA a home server. Turn on more engines so
-# search keeps working when some of them block us. (Google direct and Qwant also block.)
 engines:
   - name: bing
     disabled: false
@@ -29,10 +23,9 @@ general:
 server:
   bind_address: "127.0.0.1"
   port: 8888
-  limiter: false          # Amy is the only client
+  limiter: false
   image_proxy: false
   public_instance: false
-  # secret_key comes from the SEARXNG_SECRET environment variable (generated per install).
 
 search:
   safe_search: 0

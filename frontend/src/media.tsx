@@ -63,7 +63,6 @@ export function VideoJobView({ api, jobId }: { api: Api; jobId: string }) {
         const jobs = await api.videoJobs();
         const j = jobs.find((x) => x.id === jobId) ?? null;
         if (!j) {
-          // Finished a while ago (or the server restarted): is it in the library?
           const videos = await api.videos();
           if (videos.some((v) => v.id === jobId)) setDone(true);
           else setMissing(true);

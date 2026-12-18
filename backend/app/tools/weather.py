@@ -20,7 +20,6 @@ US_STATES = {
     "wv": "west virginia", "wi": "wisconsin", "wy": "wyoming", "dc": "district of columbia",
 }  # fmt: skip
 
-# WMO weather interpretation codes.
 CONDITIONS = {
     0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog",
     48: "Freezing fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
@@ -62,7 +61,6 @@ async def geocode(location: str, client: httpx.AsyncClient) -> dict:
     parts = [p.strip() for p in location.split(",") if p.strip()]
     if not parts:
         raise WeatherError("No location given")
-    # "123 Main St, Redmond, WA 98052": drop leading street parts and trailing zip codes.
     if len(parts) >= 3 and any(c.isdigit() for c in parts[0]):
         parts = parts[1:]
     parts = [" ".join(w for w in p.split() if not w.isdigit()) or p for p in parts]

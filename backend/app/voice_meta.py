@@ -19,7 +19,6 @@ from pathlib import Path
 REPO = "kyutai/tts-voices"
 DATA = Path(__file__).with_name("voice_meta.json")
 FIELDS = ("gender", "estimated", "age", "accent", "region", "language", "style")
-# Kyutai's own voices include one VCTK speaker too.
 VCTK = re.compile(r"(?:^|/)(?:vctk|unmute-prod-website)/p(\d+)_")
 
 
@@ -46,7 +45,6 @@ def lookup(path: str) -> dict:
     return dict(_table().get(key(path), {}))
 
 
-# Labels some speech models put in "language" that name a set of voices, not a language.
 GROUPS = {
     "Voices",
     "Starter voices",
@@ -68,7 +66,7 @@ def describe(voices: list[str], details: dict[str, dict], paths: dict[str, str])
             d["group"] = d.pop("language")
         meta = lookup(paths.get(v, v))
         if meta.get("gender") and d.get("gender"):
-            meta.pop("estimated", None)  # the model says so: no need to guess
+            meta.pop("estimated", None)
             meta.pop("gender")
         d = meta | {k: val for k, val in d.items() if val}
         if d:

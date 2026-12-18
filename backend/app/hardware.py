@@ -9,7 +9,7 @@ Ollama, the inference host may differ; ``AMY_GPU_VRAM_GB`` overrides detection.
 
 import os
 import shutil
-import subprocess  # noqa: S404 - fixed command, no shell
+import subprocess  # noqa: S404
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -67,7 +67,7 @@ def nvidia_gpus() -> list[Gpu]:
     if not exe:
         return []
     try:
-        out = subprocess.run(  # noqa: S603 - fixed argv
+        out = subprocess.run(  # noqa: S603
             [
                 exe,
                 "--query-gpu=name,memory.total,memory.free",

@@ -59,7 +59,7 @@ def public(voice: dict) -> dict:
     """A stored voice as the API shows it."""
     out = voice | {"id": f"{PREFIX}{voice['id']}"}
     repo, _, path = (voice.get("source") or "").partition(":")
-    if repo == voice_meta.REPO:  # installed from the voice library: keep its labels
+    if repo == voice_meta.REPO:
         out["meta"] = voice_meta.lookup(path)
     return out
 

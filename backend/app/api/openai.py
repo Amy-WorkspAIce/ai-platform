@@ -37,8 +37,6 @@ async def list_models(request: Request) -> dict:
         for p, models in zip(providers, results, strict=True)
         for m in models
     ]
-    # Installed image/audio models, e.g. "image/sdxl-base-1.0" (capability: image,
-    # transcription or speech).
     engines = request.app.state.engines
     for engine, tag, v in sorted(engines.installed_models(), key=lambda m: m[1].lower()):
         cfg = v.get("engine_config") or {}

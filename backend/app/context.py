@@ -26,7 +26,7 @@ CHARS_PER_TOKEN = 3.5
 RESERVE_FOR_REPLY = 2048
 TRIMMED_CHARS = 600
 KEEP_RECENT_TOOL_RESULTS = 3
-SUMMARY_TARGET = 0.5  # after summarizing, recent history uses at most half the budget
+SUMMARY_TARGET = 0.5
 
 SUMMARY_PROMPT = """Summarize the earlier part of a conversation between a user and an AI \
 assistant so the assistant can continue it without the full transcript. Keep: the user's \

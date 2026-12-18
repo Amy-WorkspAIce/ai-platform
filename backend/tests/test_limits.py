@@ -14,7 +14,6 @@ def test_known_families_have_limits():
 
 
 def test_source_prefix_does_not_match():
-    # "ollama:" contains "llama"; phi4 isn't a Llama model.
     assert all("Llama" not in lim["text"] for lim in limits_for({"id": "ollama:phi4"}))
 
 

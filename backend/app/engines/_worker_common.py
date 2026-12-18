@@ -17,7 +17,6 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-# (status, content_type, body)
 Response = tuple[int, str, bytes]
 Route = Callable[[dict], Response]
 
@@ -30,7 +29,7 @@ def json_response(data: dict, status: int = 200) -> Response:
 
 def serve(port: int, routes: dict[str, Route]) -> None:
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802 - stdlib API
+        def do_GET(self) -> None:  # noqa: N802
             route = routes.get(f"GET {self.path}")
             if self.path == "/health":
                 self._send(*json_response({"status": "ok"}))
@@ -39,7 +38,7 @@ def serve(port: int, routes: dict[str, Route]) -> None:
             else:
                 self._send(*json_response({"error": "not found"}, 404))
 
-        def do_POST(self) -> None:  # noqa: N802 - stdlib API
+        def do_POST(self) -> None:  # noqa: N802
             route = routes.get(self.path)
             if route is None:
                 self._send(*json_response({"error": "not found"}, 404))
@@ -48,7 +47,7 @@ def serve(port: int, routes: dict[str, Route]) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"{}")
                 self._send(*route(body))
-            except Exception as exc:  # report any engine failure to the platform
+            except Exception as exc:
                 traceback.print_exc()
                 self._send(*json_response({"error": f"{type(exc).__name__}: {exc}"}, 500))
 
@@ -81,7 +80,6 @@ def download(spec: dict, dest: Path) -> None:
             local_dir=dest,
         )
     elif spec["type"] == "hub":
-        # Into the shared Hugging Face cache (HF_HUB_CACHE), for libraries that load by name.
         os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
         from huggingface_hub import snapshot_download
 
@@ -96,7 +94,7 @@ def download(spec: dict, dest: Path) -> None:
             if target.exists():
                 continue
             partial = target.with_suffix(target.suffix + ".partial")
-            with urllib.request.urlopen(url, timeout=60) as resp, partial.open("wb") as f:  # noqa: S310 - catalog URLs
+            with urllib.request.urlopen(url, timeout=60) as resp, partial.open("wb") as f:  # noqa: S310
                 shutil.copyfileobj(resp, f, length=1024 * 1024)
             partial.rename(target)
     else:

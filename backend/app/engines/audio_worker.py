@@ -14,7 +14,6 @@ _lock = threading.Lock()
 _whisper: dict[str, object] = {}
 _kokoro: dict[str, object] = {}
 
-# Kokoro voice prefix -> espeak language code.
 LANGS = {
     "a": "en-us",
     "b": "en-gb",
@@ -82,7 +81,7 @@ def speak(body: dict) -> common.Response:
     with _lock:
         kokoro = _kokoro_model(body["model_dir"])
         if voice not in kokoro.get_voices():
-            voice = "af_heart"  # the saved default may be another model's voice
+            voice = "af_heart"
         samples, rate = kokoro.create(
             body["text"],
             voice=voice,

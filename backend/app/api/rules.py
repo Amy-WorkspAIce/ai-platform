@@ -41,7 +41,7 @@ def check_scope(request: Request, scope: str) -> str:
     if kind == "folder" and name in {f["id"] for f in request.app.state.db.list_folders()}:
         return scope
     if kind == "workspace" and name:
-        get_workspace(request, name)  # 400/404 if it isn't one
+        get_workspace(request, name)
         return scope
     raise HTTPException(404, f"No such folder or workspace: '{scope}'")
 

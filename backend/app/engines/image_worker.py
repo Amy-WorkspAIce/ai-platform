@@ -24,18 +24,14 @@ _lock = threading.Lock()
 _pipe = None
 _pipe_key: str | None = None
 _placement = "none"
-# True when a fully-on-GPU pipeline was moved to RAM to give the chat model the GPU back.
 _parked = False
-# Progress of the current generation, readable while it runs (GET /progress).
 _progress: dict = {"phase": "idle", "step": 0, "steps": 0}
 
-MARGIN_GB = 2.0  # activations, VAE decode, CUDA context
+MARGIN_GB = 2.0
 
 
 def _dtype(torch, cfg: dict, cuda: bool):
     dtype = getattr(torch, cfg.get("dtype") or "float16") if cuda else torch.float32
-    # GPUs before Ampere (e.g. RTX 20xx) only emulate bfloat16. Models verified to work
-    # in float16 use it there instead: faster, and identical output in our tests.
     if (
         dtype == torch.bfloat16
         and cfg.get("fp16_ok")
@@ -55,7 +51,6 @@ def _group_offload(torch, module) -> None:
         "offload_type": "leaf_level",
         "use_stream": True,
     }
-    # Without this, streaming keeps a second, pinned copy of the weights in RAM.
     if "low_cpu_mem_usage" in inspect.signature(apply_group_offloading).parameters:
         kwargs["low_cpu_mem_usage"] = True
     apply_group_offloading(module, **kwargs)
@@ -123,9 +118,6 @@ def _place(torch, pipe, cfg: dict) -> str:
     comps = cfg.get("components_gb") or {}
     full = cfg.get("full_gb") or sum(comps.values())
     largest = cfg.get("component_gb") or max(comps.values(), default=full)
-    # Use *free* memory: the desktop, other apps or Ollama may hold part of the card.
-    # Overcommitting doesn't always fail fast; some drivers silently spill to system RAM
-    # and generation becomes 20x slower.
     if full + MARGIN_GB <= free:
         pipe.to("cuda")
         return f"gpu ({free:.1f} GB free)"
@@ -177,7 +169,7 @@ def _load(model_dir: str, cfg: dict):
     pipe = DiffusionPipeline.from_pretrained(model_dir, **kwargs)
     pipe.set_progress_bar_config(disable=True)
     if cfg.get("vae_fp32") and getattr(pipe, "vae", None) is not None:
-        pipe.vae.to(torch.float32)  # e.g. Wan: half-precision VAE decode causes artifacts
+        pipe.vae.to(torch.float32)
     _placement = _place(torch, pipe, cfg) if cuda else "cpu"
     print(f"[amy-image] loaded {model_dir} ({dtype}, placement={_placement})", flush=True)
     _pipe, _pipe_key = pipe, model_dir
@@ -196,7 +188,6 @@ def _call_args(pipe, body: dict, cfg: dict, seed: int) -> dict:
         "height": body["height"],
         "generator": torch.Generator("cpu").manual_seed(seed),
     }
-    # None means "the pipeline's own default".
     if steps:
         call["num_inference_steps"] = steps
     if guidance is not None:

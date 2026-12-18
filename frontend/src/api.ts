@@ -1,4 +1,3 @@
-// Client for the platform API: OpenAI-compatible /v1 plus management /api.
 
 const KEY_STORAGE = "amy.apiKey";
 
@@ -70,7 +69,6 @@ export class Api {
     return body.data;
   }
 
-  // ---- conversations ----
   conversations = () => this.request<Conversation[]>("/api/conversations");
   conversation = (id: string) => this.request<ConversationDetail>(`/api/conversations/${id}`);
   /** Remove a user message (counted from 0 among the chat's user messages) and everything after it. */
@@ -96,7 +94,6 @@ export class Api {
       body: JSON.stringify({ folder_id: folderId ?? "" }),
     });
 
-  // ---- folders ----
   folders = () => this.request<Folder[]>("/api/folders");
   createFolder = (name: string) =>
     this.request<Folder>("/api/folders", { method: "POST", body: JSON.stringify({ name }) });
@@ -104,14 +101,12 @@ export class Api {
     this.request<Folder>(`/api/folders/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
   deleteFolder = (id: string) => this.request<void>(`/api/folders/${id}`, { method: "DELETE" });
 
-  // ---- connected apps ----
   connectors = () => this.request<Connector[]>("/api/connectors");
   putConnector = (id: string, body: { name?: string; url?: string; api_key?: string; enabled?: boolean }) =>
     this.request<Connector>(`/api/connectors/${id}`, { method: "PUT", body: JSON.stringify(body) });
   testConnector = (id: string) => this.request<Connector>(`/api/connectors/${id}/test`, { method: "POST" });
   deleteConnector = (id: string) => this.request<void>(`/api/connectors/${id}`, { method: "DELETE" });
 
-  // ---- rules ----
   rules = (scope: string) => this.request<RuleListing>(`/api/rules?scope=${encodeURIComponent(scope)}`);
   addRule = (rule: Pick<Rule, "name" | "text" | "scope" | "applies">) =>
     this.request<Rule>("/api/rules", { method: "POST", body: JSON.stringify(rule) });
@@ -124,7 +119,6 @@ export class Api {
       body: JSON.stringify({ scope, excluded }),
     });
 
-  // ---- memory ----
   memory = (q?: string) => this.request<MemoryState>(`/api/memory${q ? `?q=${encodeURIComponent(q)}` : ""}`);
   addFact = (text: string, category: string) =>
     this.request<Fact>("/api/memory", { method: "POST", body: JSON.stringify({ text, category }) });
@@ -146,7 +140,6 @@ export class Api {
       body: JSON.stringify(message),
     });
 
-  // ---- agent / tools ----
   /** Stream a tool-using chat (web access and/or agent mode) as server-sent events. */
   async agentChat(req: AgentRequest, onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
     const resp = await this.raw("/api/agent/chat", {
@@ -213,7 +206,6 @@ export class Api {
   deleteWorkspace = (name: string) =>
     this.request<void>(`/api/workspaces/${encodeURIComponent(name)}`, { method: "DELETE" });
 
-  // ---- images ----
   generateImage = (req: ImageRequest) =>
     this.request<{ data: { id: string; b64_json: string }[]; seed: number }>(
       "/v1/images/generations",
@@ -226,7 +218,6 @@ export class Api {
     return URL.createObjectURL(blob);
   }
 
-  // ---- audio ----
   async transcribe(model: string, audio: Blob, filename: string): Promise<string> {
     const form = new FormData();
     form.append("model", model);
@@ -247,7 +238,6 @@ export class Api {
   voices = (model: string) =>
     this.request<ModelVoices>(`/api/audio/voices?model=${encodeURIComponent(model)}`);
 
-  // ---- custom voices ----
   customVoices = () => this.request<CustomVoice[]>("/api/voices");
   /** A recorded sample (WAV) or a described voice. */
   addVoice(fields: { name: string; kind: "clone" | "design"; description?: string; transcript?: string; sample?: Blob }) {
@@ -300,7 +290,6 @@ export class Api {
   searchModels = (q: string) =>
     this.request<{ models: ModelRow[] }>(`/api/catalog/search?q=${encodeURIComponent(q)}`);
 
-  // ---- settings ----
   settings = () => this.request<AppSettings>("/api/settings");
   saveHfToken = (token: string) =>
     this.request<HfStatus>("/api/settings/huggingface", {
@@ -340,14 +329,12 @@ export class Api {
       body: JSON.stringify({ enabled }),
     });
 
-  // ---- audio library ----
   audioList = () => this.request<GalleryAudio[]>("/api/audio");
   deleteAudio = (id: string) => this.request<void>(`/api/audio/${id}`, { method: "DELETE" });
   async audioUrl(id: string): Promise<string> {
     return URL.createObjectURL(await (await this.raw(`/api/audio/${id}`)).blob());
   }
 
-  // ---- video ----
   generateVideo = (req: VideoRequest) =>
     this.request<{ id: string }>("/v1/videos/generations", { method: "POST", body: JSON.stringify(req) });
   videoJobs = () => this.request<VideoJob[]>("/api/videos/jobs");
@@ -694,7 +681,7 @@ export type ApiKeyInfo = {
   id: string;
   name: string;
   scope: ApiKeyScope | "hub" | "read" | "read-chats";
-  scopes?: string[]; // hub service accounts: what the hub granted (AMY-116)
+  scopes?: string[];
   source?: "hub";
   hint: string;
   created_at: number;
@@ -843,7 +830,7 @@ export type PullState = {
 
 /** One of the user's own voices: a recorded sample ("clone") or a described voice ("design"). */
 export type CustomVoice = {
-  id: string; // "custom:<id>"
+  id: string;
   name: string;
   kind: "clone" | "design";
   description: string | null;
@@ -862,7 +849,7 @@ export type CustomVoice = {
 /** What's known about a voice; anything missing shows as "Uncategorized". */
 export type VoiceLabels = {
   gender?: string;
-  estimated?: boolean; // gender worked out from the sample's pitch
+  estimated?: boolean;
   age?: number;
   accent?: string;
   region?: string;
@@ -877,8 +864,8 @@ export type LibraryVoice = VoiceLabels & {
   license: string;
   credit: string;
   preview: string;
-  installed: string | null; // the custom voice id, once installed
-  runs_on: string[]; // installed speech models (ids) that can speak it
+  installed: string | null;
+  runs_on: string[];
 };
 
 /** An installed speech model that can speak library voices: built in (Kyutai 1.6B, some of
@@ -888,8 +875,8 @@ export type VoiceRunner = {
   name: string;
   how: "built_in" | "copies" | "copies_with_text" | "describes";
   kinds: ("clone" | "design")[];
-  needs_text: boolean; // copies only samples whose words are written down
-  built_in: boolean; // Kyutai 1.6B: has some library voices built in
+  needs_text: boolean;
+  built_in: boolean;
 };
 
 /** A speech model to install so library voices have something to run on. */

@@ -27,7 +27,7 @@ class Server:
         if request.url.path.endswith("/models"):
             return httpx.Response(200, json={"data": [{"id": m} for m in MODELS]})
         body = json.loads(request.content)
-        if not body.get("stream"):  # memory extraction
+        if not body.get("stream"):
             empty = {"add": [], "update": [], "remove": []}
             return httpx.Response(
                 200, json={"choices": [{"message": {"content": json.dumps(empty)}}]}
@@ -87,9 +87,9 @@ def test_auto_sends_code_to_the_coding_model_and_stays_there(client):
     conv = chat(client, "Fix this:\n```js\nconst x = ;\n```")[0]["conversation_id"]
     assert client.server.used[-1] == "qwen2.5-coder:7b"
     chat(client, "thanks, now make it faster", conversation_id=conv)
-    assert client.server.used[-1] == "qwen2.5-coder:7b"  # follow-ups stay with the coder
+    assert client.server.used[-1] == "qwen2.5-coder:7b"
     messages = client.get(f"/api/conversations/{conv}", headers=AUTH).json()["messages"]
-    assert messages[-1]["model"] == "fake/qwen2.5-coder:7b"  # which model actually answered
+    assert messages[-1]["model"] == "fake/qwen2.5-coder:7b"
 
 
 def test_pinned_defaults_win_and_show_in_settings(client):

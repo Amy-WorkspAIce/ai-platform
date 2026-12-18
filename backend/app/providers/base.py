@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 @dataclass
 class Provider:
     name: str
-    base_url: str  # root of the OpenAI-compatible API, e.g. http://host:11434/v1
+    base_url: str
     api_key: str | None = None
     kind: str = "openai"
 
@@ -44,7 +44,6 @@ class Provider:
         try:
             resp = await client.get(self.url("models"), headers=self.headers(), timeout=10)
             resp.raise_for_status()
-            # Ollama returns "data": null when no models are pulled.
             return [m["id"] for m in resp.json().get("data") or []]
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             log.info("Provider %s unavailable: %s", self.name, exc)
@@ -75,9 +74,9 @@ class OllamaProvider(Provider):
             return []
         out = []
         for m in models:
-            caps = m.get("capabilities")  # newer Ollama only
+            caps = m.get("capabilities")
             if caps is not None and "completion" not in caps:
-                continue  # embedding models can't chat
+                continue
             out.append(
                 {
                     "name": m["name"],

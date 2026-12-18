@@ -24,8 +24,6 @@ from pathlib import Path
 
 SCOPES = ("full", "openai")
 PREFIX = "amy-k-"
-# Hub service accounts (bots and scripts managed in the hub) use the hub's key format. The hub
-# pushes each one here with only its key's hash; they can only read (see app.scopes).
 HUB_PREFIX = "amy_"
 HUB_SCOPES = ("hub", "read", "read-chats")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -41,7 +39,7 @@ def hub_scopes(record: dict) -> list[str]:
     return list(OLD_HUB.get(record.get("scope"), []))
 
 
-TOUCH_EVERY = 60  # seconds between "last used" writes for one key
+TOUCH_EVERY = 60
 
 
 def _hash(key: str) -> str:

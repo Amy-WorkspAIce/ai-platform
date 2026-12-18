@@ -21,7 +21,7 @@ from pathlib import Path
 
 import _worker_common as common
 import speech_more
-from speech_base import DEFAULT, DESIGNS, Backend, half, starter  # noqa: F401 - re-exported
+from speech_base import DEFAULT, DESIGNS, Backend, half, starter  # noqa: F401
 from speech_base import device as _device
 from speech_base import numpy as _numpy
 
@@ -37,7 +37,6 @@ class Transformers(Backend):
     def __new__(cls, model_dir, config):
         model_type = json.loads((model_dir / "config.json").read_text()).get("model_type")
         other = speech_more.TRANSFORMERS.get(model_type)
-        # Returning an instance of another class skips this class's __init__.
         return other(model_dir, config) if other else super().__new__(cls)
 
     @staticmethod
@@ -56,7 +55,6 @@ class Transformers(Backend):
 
             self.processor = AutoProcessor.from_pretrained(str(model_dir))
             self.model = BarkModel.from_pretrained(str(model_dir)).to(_device())
-            # The preset index points at another repo, so load the files from this one.
             index = model_dir / "speaker_embeddings_path.json"
             if index.exists():
                 self.presets = {
@@ -206,13 +204,13 @@ class Qwen(Backend):
 
     @staticmethod
     def prepare(dest, config):
-        speech_more.fetch_starters()  # for Base models; a few MB
+        speech_more.fetch_starters()
 
     def voices(self):
         if self.kind == "voice_design":
             return list(DESIGNS)
         if self.kind == "base":
-            return super().voices()  # starter voices; the user's own come from the platform
+            return super().voices()
         return self.speakers or [DEFAULT]
 
     def speak(self, text, voice, speed, profile=None):
@@ -237,8 +235,6 @@ class Qwen(Backend):
         return _numpy(wavs[0]), sr
 
 
-# OmniVoice describes voices with a fixed vocabulary; pick out what a free description says.
-# One tag per group, first match wins.
 OMNI_TAGS = [
     (r"\b(woman|female|girl|lady|she|her)\b", "female"),
     (r"\b(man|male|boy|guy|gentleman|he|his)\b", "male"),
@@ -292,7 +288,7 @@ class OmniVoice(Backend):
     (gender, age, pitch, accent) or clones one from a clip and its transcript."""
 
     accepts = ("clone", "design")
-    needs_text = True  # without one it would download a speech recogniser
+    needs_text = True
 
     def __init__(self, model_dir, config):
         super().__init__(model_dir, config)
@@ -371,7 +367,7 @@ BACKENDS.update(speech_more.BACKENDS)
 def _model(body: dict) -> Backend:
     model_dir = body["model_dir"]
     if model_dir not in _loaded:
-        _loaded.clear()  # one model at a time: these are big
+        _loaded.clear()
         config = body.get("config") or {}
         _loaded[model_dir] = BACKENDS[config["backend"]](Path(model_dir), config)
         print(f"[amy-speech] loaded {config['backend']} {model_dir}", flush=True)

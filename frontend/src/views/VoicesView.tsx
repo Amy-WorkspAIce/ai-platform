@@ -10,7 +10,7 @@ const YOURS = "Your voices";
 const PAGE = 24;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const LAST = "￿"; // sorts voices missing a label after the rest
+const LAST = "￿";
 
 function labelSorts<T>(label: (item: T) => VoiceDetail): Sort<T>[] {
   const name = (i: T) => label(i).name;
@@ -30,7 +30,6 @@ function labelSorts<T>(label: (item: T) => VoiceDetail): Sort<T>[] {
 export function VoicesView({ api, onBrowseModels }: { api: Api; onBrowseModels: () => void }) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState("");
-  // Bumped when the voice library adds a voice, so the lists that show your voices reload.
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -132,7 +131,6 @@ function ModelVoicesCard({
   async function choose(voice: string, on: string | null = model) {
     setError("");
     try {
-      // A voice belongs to its model, so using another model's voice switches models too.
       const models = on === active ? settings.models : await api.saveModelDefault("speech", on);
       const saved = await api.saveVoice(voice);
       onSettings({ ...settings, models, voice: saved.voice });

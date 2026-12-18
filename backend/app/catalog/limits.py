@@ -17,7 +17,6 @@ import re
 
 KINDS = ("content", "open", "license", "quality")
 
-# A name that says the guardrails were removed overrides the base family's content notes.
 UNCENSORED = re.compile(r"uncensored|abliterat|dolphin|\bnsfw\b|lexi\b", re.I)
 
 CHINA = (
@@ -28,7 +27,6 @@ REFUSES_HARM = (
     "Refuses clearly harmful requests, such as weapons, malware or self-harm instructions."
 )
 
-# (name pattern, limits). Every matching rule applies, in order.
 RULES: list[tuple[re.Pattern, list[tuple[str, str]]]] = [
     (
         re.compile(r"llama|llava", re.I),
@@ -117,7 +115,6 @@ RULES: list[tuple[re.Pattern, list[tuple[str, str]]]] = [
         re.compile(r"hermes", re.I),
         [("open", "Lightly aligned: follows the system prompt with few refusals.")],
     ),
-    # Image and video
     (
         re.compile(r"flux", re.I),
         [
@@ -178,7 +175,6 @@ RULES: list[tuple[re.Pattern, list[tuple[str, str]]]] = [
             )
         ],
     ),
-    # Speech
     (
         re.compile(r"whisper", re.I),
         [
@@ -245,7 +241,6 @@ NON_COMMERCIAL = re.compile(r"\bnc\b|non[- ]?commercial|research[- ]only|-nc-|-n
 
 def limits_for(family: dict) -> list[dict]:
     """The known limits of a model family (curated or live listing)."""
-    # Ids carry a source prefix ("ollama:phi4"); "ollama" itself mustn't match "llama".
     key = str(family.get("id") or "").split(":", 1)[-1] + " " + str(family.get("name") or "")
     out: list[tuple[str, str]] = []
     for pattern, limits in RULES:
@@ -253,9 +248,8 @@ def limits_for(family: dict) -> list[dict]:
             out += limits
     uses = set(family.get("use_cases") or [])
     if uses == {"embedding"}:
-        out = [lim for lim in out if lim[0] == "license"]  # embeddings don't write anything
+        out = [lim for lim in out if lim[0] == "license"]
     elif uses and uses <= {"speech", "transcription"}:
-        # A voice model from a chat family (Qwen3-TTS) doesn't share the chat model's refusals.
         out = [lim for lim in out if lim[0] != "content"]
     if UNCENSORED.search(key):
         out = [lim for lim in out if lim[0] != "content"]

@@ -16,7 +16,6 @@ log = logging.getLogger(__name__)
 HF = "https://huggingface.co"
 GGUF_QUANT = re.compile(r"[-._]((?:I?Q\d[\w]*?)|F16|BF16|F32)(-\d+-of-\d+)?\.gguf$", re.I)
 
-# Ollama names: [host/][namespace/]model[:tag], e.g. "qwen3:8b" or "hf.co/org/repo:Q4_K_M".
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-/:]{0,199}$")
 
 
@@ -50,7 +49,6 @@ class OllamaAdmin:
                     json={"model": m["name"], "keep_alive": 0},
                     timeout=30,
                 )
-            # Unloading is asynchronous; wait (briefly) until the memory is actually free.
             for _ in range(20):
                 if not await self._loaded():
                     return
@@ -99,8 +97,6 @@ class OllamaAdmin:
             await self._warm_up(state)
         elif not state.error:
             state.error = "Pull ended unexpectedly"
-
-    # ---- gated GGUF repos: Amy downloads with the user's token, then hands Ollama the file ----
 
     def start_import(self, model: str, token: str, cache_dir: Path) -> PullState:
         """Install ``hf.co/<repo>:<quant>`` from a gated repo. Ollama can't send a Hugging Face

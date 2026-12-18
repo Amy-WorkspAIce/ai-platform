@@ -17,7 +17,6 @@ router = APIRouter(prefix="/api/connectors", dependencies=[Depends(require_api_k
 class ConnectorIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     url: str | None = Field(default=None, pattern=r"^https?://", max_length=500)
-    # None: leave as it is; "": remove it.
     api_key: str | None = Field(default=None, max_length=500)
     enabled: bool | None = None
     source: str | None = Field(default=None, pattern=r"^(user|hub)$")

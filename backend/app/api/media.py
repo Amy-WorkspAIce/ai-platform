@@ -49,21 +49,17 @@ async def read_limited(file: UploadFile, limit: int) -> bytes:
     return bytes(data)
 
 
-# ---- images ----
-
-
 class ImageRequest(BaseModel):
     model: str
     prompt: str = Field(min_length=1, max_length=4000)
     n: int = Field(default=1, ge=1, le=4)
     size: str | None = None
     response_format: str = "b64_json"
-    # Extensions beyond the OpenAI API:
     negative_prompt: str | None = None
     steps: int | None = Field(default=None, ge=1, le=100)
     guidance: float | None = Field(default=None, ge=0, le=30)
     seed: int | None = None
-    image_id: str | None = None  # edit this library image (models that support editing)
+    image_id: str | None = None
 
 
 def parse_size(size: str | None) -> tuple[int | None, int | None]:
@@ -73,7 +69,6 @@ def parse_size(size: str | None) -> tuple[int | None, int | None]:
         w, h = (int(x) for x in size.lower().split("x"))
     except ValueError as exc:
         raise HTTPException(400, "size must look like 1024x1024") from exc
-    # Diffusion models want multiples of 64; keep within sane bounds.
     clamp = lambda x: max(256, min(2048, round(x / 64) * 64))  # noqa: E731
     return clamp(w), clamp(h)
 
@@ -140,9 +135,6 @@ def delete_image(request: Request, image_id: str) -> None:
     path.unlink(missing_ok=True)
 
 
-# ---- video ----
-
-
 class VideoRequest(BaseModel):
     model: str
     prompt: str = Field(min_length=1, max_length=4000)
@@ -201,9 +193,6 @@ def delete_video(request: Request, video_id: str) -> None:
     (studio.data_dir(request.app, "videos") / f"{video_id}.mp4").unlink(missing_ok=True)
 
 
-# ---- audio ----
-
-
 @v1.post("/audio/transcriptions")
 async def transcribe(
     request: Request,
@@ -236,7 +225,7 @@ class SpeechRequest(BaseModel):
     voice: str | None = None
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
     response_format: str = "wav"
-    save: bool = False  # also keep it in the library
+    save: bool = False
 
 
 @v1.post("/audio/speech")
@@ -280,7 +269,6 @@ async def voices(request: Request, model: str) -> dict:
     info = resp.json()
     return {
         "voices": info["voices"],
-        # Names, languages, genders and other labels, for voices whose ids don't say.
         "details": voice_meta.describe(
             info["voices"], info.get("details") or {}, {n: p for n, (p, _, _) in STARTERS.items()}
         ),
@@ -288,9 +276,6 @@ async def voices(request: Request, model: str) -> dict:
         "needs_text": info.get("needs_text", False),
         "custom": custom.usable(request.app, info),
     }
-
-
-# ---- custom voices ----
 
 
 def _voice_or_404(request: Request, voice_id: str) -> dict:
@@ -408,7 +393,6 @@ async def voice_library(request: Request) -> dict:
                 "runs_on": runners.runs_on(e["id"], models, transcript),
             }
         )
-    # Something to install for the voices no installed model can speak yet.
     suggested = await _suggested_runners(request) if any(not v["runs_on"] for v in voices) else []
     return {"voices": voices, "models": models, "suggested": suggested}
 
@@ -499,7 +483,7 @@ def _hf_token(request: Request) -> str | None:
 class VoiceUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     description: str | None = Field(default=None, min_length=1, max_length=500)
-    transcript: str | None = Field(default=None, max_length=2000)  # "" clears it
+    transcript: str | None = Field(default=None, max_length=2000)
 
 
 @api.patch("/voices/{voice_id}")

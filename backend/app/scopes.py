@@ -26,7 +26,6 @@ SCOPES = ScopeMap(
         Scope("settings:write", "Change settings", "Context, default models, web and voice"),
     ],
     [
-        # Keys, tokens, accounts and the whole data: never for a service account.
         ("* /api/keys*", NEVER),
         ("* /api/service-accounts/hub*", NEVER),
         ("* /api/backup*", NEVER),
@@ -72,7 +71,6 @@ SCOPES = ScopeMap(
     ],
 )
 
-# Hub accounts from before scopes: "read" and "read-chats" (AMY-115).
 OLD_HUB = {
     "read": ["status:read", "models:read", "providers:read", "connectors:read"],
     "read-chats": [

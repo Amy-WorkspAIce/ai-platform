@@ -13,7 +13,6 @@ from typing import Any
 from app import delegation
 from app.tools import Tool
 
-# Creative tools, by the kind of model doing the work (also the delegation capability).
 MEDIA_KINDS = {
     "generate_image": "image",
     "edit_image": "image",
@@ -47,7 +46,7 @@ class Tracker:
         await self._send(row)
         try:
             result = await work()
-        except BaseException as exc:  # also the Stop button (cancellation)
+        except BaseException as exc:
             stopped = isinstance(exc, asyncio.CancelledError)
             reason = "Stopped" if stopped else str(exc) or type(exc).__name__
             row = self.db.finish_subagent(row["id"], "stopped" if stopped else "failed", reason)
@@ -76,7 +75,7 @@ def track_media(app, tool: Tool, tracker: Tracker) -> Tool:
     async def run(args: dict) -> Any:
         model = delegation.choose(app, kind, args.get("model"))
         if model is None:
-            return await inner(args)  # it explains that no such model is installed
+            return await inner(args)
         task = str(args.get(tool.summary_arg or "") or tool.name)
         return await tracker.run(kind, model["name"], task, lambda: inner(args), _content)
 

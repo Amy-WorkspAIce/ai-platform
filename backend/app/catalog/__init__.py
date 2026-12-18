@@ -21,13 +21,9 @@ from app.hardware import Hardware
 
 Fit = Literal["gpu", "light", "partial", "cpu", "too_large", "unknown"]
 
-# Runtime memory beyond the weights: KV cache for a 16k context (q8_0), CUDA buffers,
-# etc. Deliberately a little pessimistic.
 OVERHEAD_FACTOR = 1.15
 OVERHEAD_GB = 1.5
-# Fraction of system RAM we're willing to count on for model weights.
 RAM_BUDGET = 0.6
-# On CPU-only machines, recommend only models small enough to be pleasant to use.
 CPU_RECOMMEND_MAX_GB = 5.0
 
 
@@ -92,8 +88,6 @@ def find_variant(tag: str) -> tuple[dict, dict] | None:
     return None
 
 
-# A speech runtime's virtualenv: torch plus one library (measured 1.2-2.3 GB on CPU; the
-# CUDA build of torch adds several GB).
 RUNTIME_GB = {"cpu": 2, "gpu": 6}
 
 
@@ -101,7 +95,7 @@ def annotate(fam: dict, hw: Hardware, installed: set[str], engines_installed: se
     """Add fit, install state and the 'best for this machine' pick to a family."""
     engines = {e["id"]: e for e in load()["engines"]}
     engine = engines.get(fam["engine"], {"available": True})
-    if fam.get("runtime"):  # a speech model run by its own library's engine
+    if fam.get("runtime"):
         gb = RUNTIME_GB["gpu" if hw.gpus else "cpu"]
         engine = {
             "available": True,
@@ -181,9 +175,6 @@ def recommend(families: list[dict], hw: Hardware, per_use_case: int = 3) -> dict
     return {k: v for k, v in result.items() if v}
 
 
-# ---------------------------------------------------------------- browsing & sorting
-
-# Lower is better. "Runs fully on the GPU" and "small enough for the CPU" are equally good.
 FIT_TIER = {"gpu": 0, "light": 0, "partial": 1, "cpu": 2, "unknown": 3, "too_large": 4}
 
 
@@ -231,8 +222,6 @@ def merge(curated: list[dict], live: list[dict]) -> list[dict]:
     return out
 
 
-# ---------------------------------------------------------------- the flat model table
-
 FAMILY_FIELDS = (
     "name",
     "publisher",
@@ -257,7 +246,7 @@ def flatten(families: list[dict]) -> list[dict]:
             "family_id": f["id"],
             "limits": limits_for(f),
         }
-        if not f["variants"]:  # listed but not runnable here (e.g. cloud-only)
+        if not f["variants"]:
             rows.append(
                 base
                 | {
@@ -295,9 +284,7 @@ def _row_sort_key(sort: str):
     if sort == "size_desc":
         return lambda r: (size(r) is None, -(size(r) or 0))
     if sort == "fit":
-        # Most headroom first: best tier, then the smallest model in it.
         return lambda r: (_tier(r), r.get("needed_gb") or float("inf"))
-    # "perfect": runs well first; within that, the best overall model (see match_score).
     now = time.time()
     return lambda r: (_tier(r), -match_score(r, now), -_downloads(r))
 
@@ -364,12 +351,11 @@ def _with_downloads(v: dict, by_tag: dict, ollama_pulls: dict, ollama_updated: d
     return v
 
 
-# Perfect-match score weights. Keep in sync with frontend/src/modelTable.ts.
-POPULARITY_WEIGHT = 0.12  # per order of magnitude of downloads
-POPULARITY_CAP = 100_000_000  # beyond this, more downloads don't add anything
+POPULARITY_WEIGHT = 0.12
+POPULARITY_CAP = 100_000_000
 CURATED_BONUS = 0.25
-AGE_GRACE_DAYS = 180  # no penalty for models updated in the last ~6 months
-AGE_MAX_PENALTY = 1.0  # reached at 2 years
+AGE_GRACE_DAYS = 180
+AGE_MAX_PENALTY = 1.0
 AGE_FULL_DAYS = 730
 
 

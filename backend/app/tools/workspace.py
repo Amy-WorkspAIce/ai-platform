@@ -22,8 +22,6 @@ MAX_READ_CHARS = 40_000
 MAX_OUTPUT_CHARS = 16_000
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next"}
 
-# Environment variables never passed to agent commands.
-# Models misread "permission denied" from apt-get as "no network", so explain the failure.
 SYSTEM_INSTALL = re.compile(r"\b(sudo|apt-get|apt|dpkg|apk|yum|dnf)\b")
 NO_ROOT_HINT = (
     "[Note: commands run as an unprivileged user, so sudo and system package managers "
@@ -55,8 +53,6 @@ class Workspace:
 
     def rel(self, p: Path) -> str:
         return p.relative_to(self.root).as_posix() or "."
-
-    # ---- files ----
 
     def list_files(self, path: str = ".", depth: int = 2) -> str:
         base = self.path(path)
@@ -156,24 +152,17 @@ class Workspace:
                 continue
         return "\n".join(hits) or "No matches."
 
-    # ---- commands ----
-
     def env(self) -> dict[str, str]:
         env = {k: v for k, v in os.environ.items() if not SECRET_ENV.match(k)}
-        # Hide the platform's own virtualenv so `python`/`pip` in a workspace can't touch it.
         env.pop("VIRTUAL_ENV", None)
         if sys.prefix != sys.base_prefix:
             own_bin = str(Path(sys.prefix) / ("Scripts" if os.name == "nt" else "bin"))
             env["PATH"] = os.pathsep.join(
                 p for p in env.get("PATH", "").split(os.pathsep) if p and p != own_bin
             )
-        # Commands don't run as root, so user-level installs go to ~/.local (persistent, in
-        # the agent home): binaries downloaded to ~/.local/bin and `npm install -g`.
         local_bin = self.home / ".local" / "bin"
         env["PATH"] = os.pathsep.join([str(local_bin), env.get("PATH", "")])
         env["NPM_CONFIG_PREFIX"] = str(self.home / ".local")
-        # A workspace virtualenv is always active, so plain `pip`/`python`/`pytest` use it.
-        # (Each command is a fresh shell; models often expect `source activate` to persist.)
         for name in (".venv", "venv"):
             venv_bin = self.root / name / ("Scripts" if os.name == "nt" else "bin")
             if venv_bin.is_dir():
@@ -183,7 +172,6 @@ class Workspace:
         env.update(HOME=str(self.home), CI="1", PAGER="cat", GIT_TERMINAL_PROMPT="0")
         self._ensure_gitconfig()
         if self.github_token:
-            # Credentials for github.com without writing them to disk.
             env.update(
                 GH_TOKEN=self.github_token,
                 AMY_GIT_TOKEN=self.github_token,
@@ -223,7 +211,7 @@ class Workspace:
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
-            start_new_session=True,  # so the whole process group can be killed
+            start_new_session=True,
         )
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)

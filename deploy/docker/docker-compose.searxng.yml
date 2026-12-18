@@ -1,8 +1,3 @@
-# Optional: self-hosted SearXNG for web search (better than the DuckDuckGo fallback).
-# Use together with the main compose file:
-#
-#   docker compose -f docker-compose.yml -f docker-compose.searxng.yml up -d
-#
 services:
   ai-platform:
     environment:

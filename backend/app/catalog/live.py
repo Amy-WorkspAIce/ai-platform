@@ -35,22 +35,17 @@ UA = "Mozilla/5.0 (compatible; AmyAI/1.0; +https://github.com/Amy-WorkspAIce)"
 
 LIBRARY_TTL = 24 * 3600
 HF_TTL = 6 * 3600
-MAX_SIZE_LOOKUPS = 25  # per listing: models whose size has to be looked up file by file
+MAX_SIZE_LOOKUPS = 25
 
-# Pipelines whose weights are bfloat16-native; others are fine in float16.
 BF16_PIPELINES = re.compile(
     r"^(Flux|Wan|LTX|ZImage|QwenImage|HunyuanVideo|CogVideoX|StableDiffusion3|Sana|Lumina|HiDream|Chroma|Cosmos|Mochi)"
 )
-# Code models: by name, or descriptions that say they're *for* code (not just "good at coding").
 CODE_NAME = re.compile(r"(code|coder|starcoder|devstral|codestral|granite-code)", re.I)
 CODE_DESC = re.compile(
     r"\b(code generation|code completion|code model|coding model|code llm|for coding|"
     r"programming tasks|software engineering)\b",
     re.I,
 )
-
-
-# ---------------------------------------------------------------- helpers
 
 
 def params_from_label(label: str) -> float | None:
@@ -91,7 +86,6 @@ def iso_to_epoch(value: str | None) -> float | None:
 
 
 def estimate_ollama_gb(params_b: float | None) -> float | None:
-    # Default Ollama tags are ~Q4_K_M: about 0.6 GB per billion parameters.
     return round(params_b * 0.6 + 0.2, 2) if params_b else None
 
 
@@ -112,9 +106,6 @@ class TTLCache:
 
     def put(self, key: str, value) -> None:
         self._data[key] = (time.time(), value)
-
-
-# ---------------------------------------------------------------- Ollama library
 
 
 class _LibraryParser(HTMLParser):
@@ -178,14 +169,12 @@ class _LibraryParser(HTMLParser):
 def parse_ollama_library(html: str) -> list[dict]:
     parser = _LibraryParser()
     parser.feed(html)
-    # Pull counts: "<span>39.6M</span> ... Pulls" appears after each model's tags.
     pulls = re.findall(
         r'href="/library/([\w.\-]+)".*?<span[^>]*>([\d.]+[KMB]?)</span>\s*<span[^>]*>&nbsp;Pulls',
         html,
         re.S,
     )
     counts = {name: human_count(n) for name, n in pulls}
-    # "Updated <span>2 years ago</span>": when the model was last updated in the library.
     updated = re.findall(
         r'href="/library/([\w.\-]+)".*?Updated&nbsp;</span>\s*<span[^>]*>([^<]+)</span>', html, re.S
     )
@@ -230,7 +219,6 @@ def ollama_family(m: dict, exact_sizes: dict[str, float]) -> dict:
                 "params": label.upper() if params else label,
                 "size_gb": exact if exact else estimate_ollama_gb(params),
                 "size_estimated": exact is None,
-                # Ollama only publishes pulls per family (all sizes combined).
                 "downloads": m["pulls"],
                 "downloads_scope": "family",
                 "updated": m.get("updated"),
@@ -252,9 +240,6 @@ def ollama_family(m: dict, exact_sizes: dict[str, float]) -> dict:
         "unsupported": "Runs on Ollama's cloud only, not locally." if cloud_only else None,
         "variants": [] if cloud_only else variants,
     }
-
-
-# ---------------------------------------------------------------- Hugging Face
 
 
 HF_EXPAND = [
@@ -279,12 +264,10 @@ def _half_precision_gb(model: dict) -> float | None:
     return round(total * 2 / 1e9, 2) if total else None
 
 
-# Whisper comes in a few fixed sizes (millions of parameters). Faster-Whisper (CTranslate2)
-# repos ship model.bin, not safetensors, so the listing has no parameter count to go on.
 WHISPER_PARAMS = (
     ("turbo", 809),
-    ("kotoba", 756),  # kotoba-whisper is distilled from large-v3
-    ("breeze-asr", 1550),  # fine-tuned large-v2
+    ("kotoba", 756),
+    ("breeze-asr", 1550),
     ("large", 1550),
     ("medium", 769),
     ("small", 244),
@@ -307,8 +290,6 @@ def whisper_size_gb(repo: str) -> float | None:
 
 def _sized(variant: dict, size: float, engine: str) -> None:
     """Fill in the memory estimates from a model's size."""
-    # Rough until installed: components load one at a time, and the largest is usually
-    # well over half of the total. Exact per-component sizes are computed at install.
     largest = size * (0.7 if engine == "image" else 1.0)
     variant.update(
         size_gb=size, vram_gb=round(largest + 1.5, 1), ram_gb=round(size + 2, 1), min_vram_gb=4
@@ -339,7 +320,7 @@ def hf_family(model: dict, category: str, hf_token_set: bool) -> dict | None:
     task = category
     if category in ("image", "video"):
         if not diffusers_cls:
-            return None  # GGUF/ComfyUI repackages etc. aren't loadable by diffusers
+            return None
     elif category == "transcription":
         engine = "audio"
         if "ctranslate2" not in tags and "faster-whisper" not in repo.lower():
@@ -395,9 +376,6 @@ HF_QUERIES: dict[str, list[dict]] = {
 }
 
 
-# ---------------------------------------------------------------- the live catalog
-
-
 class LiveCatalog:
     def __init__(self, cache_dir: Path, client: httpx.AsyncClient, hf_token=lambda: None):
         self.cache_dir = cache_dir
@@ -407,7 +385,7 @@ class LiveCatalog:
         self._sizes_file = cache_dir / "ollama-sizes.json"
         self._library_file = cache_dir / "ollama-library.json"
         self._sizes: dict[str, float] = self._load(self._sizes_file, {})
-        self._repo_sizes: dict[str, float | None] = {}  # Hugging Face repos, added-up files
+        self._repo_sizes: dict[str, float | None] = {}
         self._size_task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
 
@@ -424,8 +402,6 @@ class LiveCatalog:
             path.write_text(json.dumps(data), encoding="utf-8")
         except OSError as exc:
             log.warning("Can't write catalog cache %s: %s", path, exc)
-
-    # ---- Ollama ----
 
     async def ollama_models(self) -> list[dict]:
         async with self._lock:
@@ -487,7 +463,7 @@ class LiveCatalog:
     async def keep_warm(self, interval: float = HF_TTL) -> None:
         """Fetch all standard listings at startup and refresh them periodically, so the
         Models page never waits on ollama.com or Hugging Face."""
-        await asyncio.sleep(2)  # let the server finish starting
+        await asyncio.sleep(2)
         while True:
             started = time.time()
             try:
@@ -497,11 +473,9 @@ class LiveCatalog:
                 log.info(
                     "Catalog warmed: %d Ollama families (%.1fs)", len(models), time.time() - started
                 )
-            except Exception:  # never let the warm-up loop die
+            except Exception:
                 log.exception("Catalog warm-up failed")
             await asyncio.sleep(interval)
-
-    # ---- Hugging Face ----
 
     async def hf_families(
         self, category: str, query: str | None = None, limit: int = 60, force: bool = False
@@ -647,7 +621,6 @@ class LiveCatalog:
                 "variants": [
                     {
                         "tag": f"hf.co/{m['id']}:{q}",
-                        # Gated: Amy downloads it with the user's token (Ollama can't).
                         "gated": gated,
                         "requires_token": gated and not token,
                         "params": q,
@@ -664,9 +637,6 @@ class LiveCatalog:
         result = [f for f in await asyncio.gather(*(detail(m) for m in models)) if f]
         self._mem.put(key, result)
         return result
-
-
-# ---------------------------------------------------------------- install specs
 
 
 async def diffusers_spec(repo: str, client: httpx.AsyncClient, token: str | None) -> dict:
@@ -731,11 +701,10 @@ async def diffusers_spec(repo: str, client: httpx.AsyncClient, token: str | None
         allow += chosen
         sizes[c] = sum(files[f] for f in chosen) / 1e9
 
-    # Repo weights may be fp32; estimate half-precision sizes from the repo's parameter count.
     total_bytes = sum(sizes.values()) * 1e9
     params = (meta.get("safetensors") or {}).get("total")
     ratio = 1.0
-    if not use_fp16 and params and total_bytes > params * 3:  # mostly fp32 on disk
+    if not use_fp16 and params and total_bytes > params * 3:
         ratio = 0.5
     half = {c: round(gb * ratio, 2) for c, gb in sizes.items()}
     dtype = "bfloat16" if BF16_PIPELINES.match(cls) else "float16"
@@ -759,7 +728,6 @@ async def diffusers_spec(repo: str, client: httpx.AsyncClient, token: str | None
             "source": {"type": "hf", "repo": repo, "allow_patterns": sorted(set(allow))},
             "variant": "fp16" if use_fp16 else None,
             "dtype": dtype,
-            # fp32 weights on disk: convert once at install so loading needs half the RAM.
             "convert": {"dtype": dtype, "keep_fp32": ["vae"] if cls.startswith("Wan") else []}
             if ratio < 1
             else None,

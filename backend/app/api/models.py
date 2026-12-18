@@ -30,7 +30,6 @@ SORTS = Literal["perfect", "fit", "size_asc", "size_desc", "name", "popular"]
 
 class PullRequest(BaseModel):
     model: str
-    # For models outside the curated catalog: which engine runs them.
     engine: Literal["ollama", "image", "audio"] | None = None
 
 

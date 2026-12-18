@@ -10,7 +10,6 @@ export const SPEAKER_PREF = "speaker-device";
 
 export function micConstraints(): MediaStreamConstraints {
   const id = getPref(MIC_PREF);
-  // "ideal" so a device that's been unplugged falls back to the default instead of failing.
   return { audio: id ? { deviceId: { ideal: id } } : true };
 }
 
@@ -90,7 +89,6 @@ const VOICE_LANG: Record<string, [string, string]> = {
 export function describeVoice(id: string): VoiceDetail {
   const m = id.match(/^([a-z])([fm])_(.+)$/);
   if (!m || !VOICE_LANG[m[1]]) {
-    // Other engines name voices freely ("Ana Florence", "ryan", "v2/en_speaker_3").
     const name = id.split("/").pop()!.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
     return { name };
   }
@@ -130,7 +128,7 @@ export async function toWav(audio: Blob, maxSeconds = 30, rate = 24000): Promise
   const offline = new OfflineAudioContext(1, Math.ceil(seconds * rate), rate);
   const src = offline.createBufferSource();
   src.buffer = decoded;
-  src.connect(offline.destination); // mixes the channels down to mono
+  src.connect(offline.destination);
   src.start();
   const samples = (await offline.startRendering()).getChannelData(0);
 
@@ -141,8 +139,8 @@ export async function toWav(audio: Blob, maxSeconds = 30, rate = 24000): Promise
   text(8, "WAVE");
   text(12, "fmt ");
   view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // mono
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
   view.setUint32(24, rate, true);
   view.setUint32(28, rate * 2, true);
   view.setUint16(32, 2, true);

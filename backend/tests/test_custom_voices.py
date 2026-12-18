@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 
-from tests.test_delegation import AUTH, client, install  # noqa: F401 - fixture
+from tests.test_delegation import AUTH, client, install  # noqa: F401
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "app" / "engines"))
 import speech_worker  # noqa: E402
@@ -139,7 +139,6 @@ def test_speaking_in_a_custom_voice_sends_its_profile(client):  # noqa: F811
     assert profile["kind"] == "clone" and profile["text"] == "Hello there."
     assert Path(profile["audio"]).read_bytes() == wav(5)
 
-    # A built-in voice sends no profile.
     client.post(
         "/v1/audio/speech",
         headers=AUTH,
@@ -180,7 +179,6 @@ def test_omnivoice_tags_from_a_description():
         "male, elderly, low pitch, british accent"
     )
     assert tags("A young woman whispering softly") == "female, young adult, whisper"
-    # "woman" doesn't count as "man", and only one tag per group.
     assert tags("A woman, a man") == "female"
     assert tags("Something indescribable") == ""
 

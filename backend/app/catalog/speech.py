@@ -9,8 +9,6 @@ matched by repo.
 
 KOKORO_REPOS = ("hexgrad/kokoro-82m", "onnx-community/kokoro-82m")
 
-# Download sizes (GB) of the files Amy fetches, measured, for repos whose listing has no
-# safetensors size (so the Models page can show a size and a fit before install).
 KNOWN_GB = {
     "coqui/xtts-v2": 2.09,
     "resembleai/chatterbox": 3.19,
@@ -37,7 +35,6 @@ KNOWN_GB = {
     "pnnbao-ump/vieneu-tts-v3-turbo": 2.2,
 }
 
-# Runtime engine id -> what it runs, for messages.
 RUNTIMES = {
     "tts-transformers": "Transformers (MMS, VITS, Bark, CSM)",
     "tts-chatterbox": "Chatterbox",
@@ -62,7 +59,6 @@ RUNTIMES = {
     "tts-vieneu": "VieNeu-TTS",
 }
 
-# Hugging Face library -> runtime.
 LIBRARIES = {
     "chatterbox": "tts-chatterbox",
     "omnivoice": "tts-omnivoice",
@@ -74,7 +70,6 @@ LIBRARIES = {
     "outetts": "tts-outetts",
 }
 
-# Repo prefix -> runtime, for repos whose listing names no library (or a generic one).
 REPOS = {
     "resembleai/chatterbox": "tts-chatterbox",
     "qwen/qwen3-tts": "tts-qwen",
@@ -89,8 +84,6 @@ REPOS = {
     "pnnbao-ump/vieneu-tts-v3-turbo": "tts-vieneu",
 }
 
-# F5-TTS models: repo -> (model architecture, the checkpoint and vocabulary files to fetch).
-# Fine-tunes share F5-TTS's code but differ in architecture and file layout.
 F5_MODELS = {
     "swivid/f5-tts": ("F5TTS_v1_Base", ["F5TTS_v1_Base/*"]),
     "swivid/e2-tts": ("E2TTS_Base", ["E2TTS_Base/*.safetensors"]),
@@ -101,7 +94,6 @@ F5_MODELS = {
     "firstpixel/f5-tts-pt-br": ("F5TTS_Base", ["pt-br/model_last.safetensors"]),
 }
 
-# Why a model in a supported family still can't run, by repo fragment.
 NOT_YET = {
     "nari-labs/dia": "Dia needs a GPU: on a CPU it takes most of an hour per sentence.",
     "kyutai/tts-voices": "Kyutai's voice library: its voices come with Kyutai TTS, and you can "
@@ -121,7 +113,6 @@ def runtime_for(model: dict) -> str | None:
     lib = (model.get("library_name") or "").lower()
     tags = set(model.get("tags") or [])
     repo = model["id"].lower()
-    # A "gguf" tag alone isn't enough: some repos ship llama.cpp files beside the real model.
     if any(part in repo for part in NOT_YET) or "tokenizer" in repo:
         return None
     if lib == "f5-tts" or repo in F5_MODELS:
@@ -129,7 +120,7 @@ def runtime_for(model: dict) -> str | None:
     if lib == "coqui" and "xtts" in repo:
         return "tts-xtts"
     if lib == "qwen-tts":
-        return "tts-qwen"  # Base models clone a voice sample; VoiceDesign ones a description
+        return "tts-qwen"
     if lib in LIBRARIES:
         return LIBRARIES[lib]
     if lib == "moshi" and repo.startswith("kyutai/tts-"):
@@ -219,7 +210,6 @@ def allow_patterns(runtime: str, repo: str, files: list[str]) -> list[str] | Non
     if runtime == "tts-xtts":
         return ["*.json", "*.pth"]
     if runtime == "tts-kitten" and any(f.startswith("lm/") for f in files):
-        # KittenTTS 2: the packed weights, not the llama.cpp and other runtimes' copies.
         return [
             "config.json",
             "lm/model-ternary.safetensors",
@@ -233,7 +223,7 @@ def allow_patterns(runtime: str, repo: str, files: list[str]) -> list[str] | Non
     if runtime == "tts-melo":
         return ["config.json", "checkpoint.pth"]
     if runtime == "tts-vieneu":
-        return ["*.json", "*.md"]  # the library loads the weights by repo, from the shared cache
+        return ["*.json", "*.md"]
     if runtime == "tts-soprano":
         return ["*.json", "*.safetensors", "decoder.pth"]
     if runtime in ("tts-parler", "tts-neutts", "tts-outetts", "tts-sopro"):
@@ -262,7 +252,6 @@ def extras(runtime: str) -> dict:
     return {}
 
 
-# VibeVoice Realtime's preset voices live in Microsoft's GitHub repo, not on Hugging Face.
 VIBEVOICE_PRESETS = [
     ("de", "Spk0_man"), ("de", "Spk1_woman"), ("en", "Carter_man"), ("en", "Davis_man"),
     ("en", "Emma_woman"), ("en", "Frank_man"), ("en", "Grace_woman"), ("en", "Mike_man"),

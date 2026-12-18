@@ -12,7 +12,6 @@ dependencies = [
     "python-multipart>=0.0.9",
     "trafilatura>=2.0",
     "pypdf>=5.0",
-    # Makes venvs with another Python for speech engines that need one.
     "uv>=0.5",
     "amy-common @ https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.4.0.tar.gz",
 ]
@@ -28,7 +27,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.metadata]
-allow-direct-references = true  # amy-common is pinned to a GitHub release
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
@@ -43,7 +42,6 @@ ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S105", "S106", "E501"]
-# Mostly prompt and message text, which reads better unwrapped.
 "app/tools/creative.py" = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]

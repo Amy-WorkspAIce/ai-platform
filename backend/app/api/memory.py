@@ -57,7 +57,7 @@ async def update_fact(request: Request, fact_id: str, body: FactUpdate) -> dict:
         text = memory.clean_fact(body.text)
         if not text:
             raise HTTPException(400, "That looks like sensitive information; it won't be stored.")
-        fields.update(text=text, embedding=None, embedding_model=None)  # re-embedded on next use
+        fields.update(text=text, embedding=None, embedding_model=None)
     if body.category is not None:
         fields["category"] = body.category if body.category in memory.CATEGORIES else "general"
     fact = request.app.state.db.update_memory(fact_id, **fields)

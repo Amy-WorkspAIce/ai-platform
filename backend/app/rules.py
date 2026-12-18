@@ -28,7 +28,7 @@ APPLIES = ("always", "chat", "agent")
 SCOPE_ORDER = {"global": 0, "folder": 1, "workspace": 2}
 PROJECT_FILES = ("AGENTS.md", "CLAUDE.md", ".cursorrules")
 PROJECT_DIRS = (".cursor/rules", ".amy/rules")
-MAX_PROJECT_CHARS = 6000  # per file: enough for real rule files, not a whole README
+MAX_PROJECT_CHARS = 6000
 
 RULES_HEADER = """Rules the user set. Follow them in this chat; when two conflict, the more \
 specific one (workspace, then folder, then everywhere) wins:"""
@@ -90,8 +90,6 @@ def prompt(rules: list[dict], project: list[dict]) -> str | None:
         lines.append(f"- From the workspace's {f['name']}:\n{f['text']}")
     return "\n".join(lines)
 
-
-# ---------------------------------------------------------------- ask_models
 
 PANEL = re.compile(
     r"ask_models|other models?|several models|\b(two|three|four|five|\d) models|sub-?agents?|"

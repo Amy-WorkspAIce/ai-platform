@@ -2,7 +2,7 @@ import json
 
 import httpx
 
-from tests.test_routing import AUTH, client  # noqa: F401 - fixture
+from tests.test_routing import AUTH, client  # noqa: F401
 
 
 def add(c, name, text, scope="global", applies="always"):
@@ -44,13 +44,12 @@ def test_rules_follow_scope_and_can_be_turned_off_per_folder(client):  # noqa: F
 
     prompt, tools = system_prompt_for(client, folder_id=home["id"])
     assert "Deliberate: For every task" in prompt and "force-push" not in prompt
-    assert "ask_models" in tools  # two models installed, so there's a panel to ask
+    assert "ask_models" in tools
 
     prompt, _ = system_prompt_for(client, folder_id=work["id"])
     assert "Deliberate" in prompt and "No force-push: When creating PRs" in prompt
-    assert prompt.index("Deliberate") < prompt.index("No force-push")  # specific ones last
+    assert prompt.index("Deliberate") < prompt.index("No force-push")
 
-    # The Work folder opts out of the global rule; other folders keep it.
     scope = f"folder:{work['id']}"
     r = client.put(
         f"/api/rules/{panel['id']}/excluded", headers=AUTH, json={"scope": scope, "excluded": True}
@@ -63,11 +62,10 @@ def test_rules_follow_scope_and_can_be_turned_off_per_folder(client):  # noqa: F
     assert "Deliberate" not in prompt and "No force-push" in prompt
     assert "Deliberate" in system_prompt_for(client, folder_id=home["id"])[0]
 
-    # A switched-off rule applies nowhere; a deleted folder takes its rules along.
     client.patch(f"/api/rules/{panel['id']}", headers=AUTH, json={"enabled": False})
     prompt, tools = system_prompt_for(client)
     assert "Deliberate" not in prompt
-    assert "ask_models" not in tools  # no rule asks for a panel, so none is offered
+    assert "ask_models" not in tools
     client.delete(f"/api/folders/{work['id']}", headers=AUTH)
     assert client.get("/api/rules", headers=AUTH, params={"scope": scope}).status_code == 404
     assert [r["name"] for r in client.get("/api/rules", headers=AUTH).json()["rules"]] == [
@@ -171,6 +169,5 @@ def test_ask_models_logs_each_model_as_a_sub_agent(client):  # noqa: F811
         rows["fake/broken:1b"]["status"] == "failed" and rows["fake/llama3.1:8b"]["kind"] == "ask"
     )
     assert all(r["task"] == "Ship it?" and r["finished_at"] for r in rows.values())
-    # Each is streamed when it starts and when it finishes.
     assert [e["status"] for e in events].count("running") == 2 and len(events) == 4
     assert client.get(f"/api/conversations/{conv['id']}/details", headers=AUTH).json()["subagents"]

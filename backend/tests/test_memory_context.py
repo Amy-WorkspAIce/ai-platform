@@ -72,9 +72,6 @@ def chat(client, llm: FakeLLM, message: str, conversation_id=None, folder_id=Non
         return [json.loads(line[6:]) for line in resp.iter_lines() if line.startswith("data: ")]
 
 
-# ---------------------------------------------------------------- folders
-
-
 def test_folders(client):
     folder = client.post("/api/folders", headers=AUTH, json={"name": "Work"}).json()
     conv = client.post("/api/conversations", headers=AUTH, json={"title": "a"}).json()
@@ -95,7 +92,7 @@ def test_folders(client):
     client.patch(f"/api/conversations/{conv['id']}", headers=AUTH, json={"folder_id": folder["id"]})
     assert client.delete(f"/api/folders/{folder['id']}", headers=AUTH).status_code == 204
     kept = client.get(f"/api/conversations/{conv['id']}", headers=AUTH).json()
-    assert kept["folder_id"] is None  # chats survive their folder
+    assert kept["folder_id"] is None
     assert (
         client.patch(
             f"/api/conversations/{conv['id']}", headers=AUTH, json={"folder_id": "nope"}
@@ -109,9 +106,6 @@ def test_new_chat_inside_folder(client):
     events = chat(client, FakeLLM(), "plan a trip", folder_id=folder["id"])
     conv = client.get(f"/api/conversations/{events[0]['conversation_id']}", headers=AUTH).json()
     assert conv["folder_id"] == folder["id"]
-
-
-# ---------------------------------------------------------------- memory
 
 
 def test_learns_facts_after_the_answer(client):
@@ -132,7 +126,6 @@ def test_learns_facts_after_the_answer(client):
     assert facts[0]["source_conversation_id"] == events[0]["conversation_id"]
     assert "embedding" not in facts[0]
 
-    # Next chat: the fact is recalled into the system prompt.
     llm2 = FakeLLM()
     chat(client, llm2, "what models can my RTX 2080 Ti run?")
     assert "Has an RTX 2080 Ti" in llm2.chat_requests[0]["messages"][0]["content"]
@@ -145,8 +138,7 @@ def test_remember_that_refers_back_to_earlier_messages(client):
     asked = llm.extract_requests[-1]
     assert "Earlier in this chat:" in asked["messages"][1]["content"]
     assert "Miso and Tofu" in asked["messages"][1]["content"]
-    assert asked["reasoning_effort"] == "none"  # no minutes of thinking for a background job
-    # Amy is told memory exists, so it doesn't claim it can't remember.
+    assert asked["reasoning_effort"] == "none"
     assert "You have long-term memory" in llm.chat_requests[-1]["messages"][0]["content"]
 
 
@@ -198,8 +190,7 @@ def test_updates_removes_and_filters_secrets(client):
     actions = sorted((e["action"], e["text"]) for e in events if e["type"] == "memory")
     assert actions == [("removed", "Has a cat named Tom"), ("updated", "Lives in Redmond")]
     texts = [f["text"] for f in db.list_memories()]
-    assert texts == ["Lives in Redmond"]  # no duplicate, no secret
-    # Extraction saw the known facts with their ids.
+    assert texts == ["Lives in Redmond"]
     assert old["id"] in llm.extract_requests[0]["messages"][0]["content"]
 
 
@@ -208,10 +199,8 @@ def test_memory_switches(client):
     client.put("/api/memory/settings", headers=AUTH, json={"auto": False})
     llm = FakeLLM(extraction={"add": [{"text": "Likes tea"}], "update": [], "remove": []})
     chat(client, llm, "Keep your answers concise")
-    assert llm.extract_requests == []  # not learning
-    assert (
-        "Prefers concise answers" in llm.chat_requests[0]["messages"][0]["content"]
-    )  # still recalling
+    assert llm.extract_requests == []
+    assert "Prefers concise answers" in llm.chat_requests[0]["messages"][0]["content"]
     client.put("/api/memory/settings", headers=AUTH, json={"enabled": False})
     llm = FakeLLM()
     chat(client, llm, "Keep your answers concise")
@@ -234,7 +223,7 @@ def test_memory_api(client):
     assert [
         f["id"] for f in client.get("/api/memory?q=workspaice", headers=AUTH).json()["facts"]
     ] == [added["id"]]
-    assert client.delete("/api/memory", headers=AUTH).status_code == 400  # needs confirm
+    assert client.delete("/api/memory", headers=AUTH).status_code == 400
     assert client.delete("/api/memory?confirm=true", headers=AUTH).json() == {"deleted": 1}
 
 
@@ -255,7 +244,7 @@ def test_recall_by_meaning_takes_facts_that_stand_out(client, monkeypatch):
     for text in ["Has a cat named Miso", "Lives in Seattle", "Is learning Japanese", "Likes tea",
                  "Works nights", "Plays chess"]:  # fmt: skip
         db.add_memory(text, "general")
-    near = {"Has a cat named Miso": 0.62}  # the rest sit around 0.45, like a greeting's matches
+    near = {"Has a cat named Miso": 0.62}
 
     async def by_meaning(app, query, facts):
         scored = [(near.get(f["text"], 0.45) if "pets" in query else 0.47, f) for f in facts]
@@ -279,14 +268,13 @@ def test_small_talk_gets_no_memories_but_can_look_them_up(client):
     assert "You remember 2 facts" in system and "recall_memory" in system
     [tool] = [t for t in request["tools"] if t["function"]["name"] == "recall_memory"]
 
-    # The model looks something up: it gets the closest facts, and the chat logs them.
     toolset_tool = memory.recall_tool(
         client.app,
         lambda facts: [db.log_memory(conv, "recalled", f["text"], f["id"]) for f in facts],
     )
     found = asyncio.run(toolset_tool.run({"query": "what GPU is in the server"}))
     assert found.startswith("- Runs an Unraid server")
-    assert "Miso" in asyncio.run(toolset_tool.run({"query": ""}))  # empty lists everything
+    assert "Miso" in asyncio.run(toolset_tool.run({"query": ""}))
     logged = client.get(f"/api/conversations/{conv}/details", headers=AUTH).json()["memories"]
     assert logged[0]["text"] == "Runs an Unraid server with a 6 GB GPU"
 
@@ -298,9 +286,6 @@ def test_embedding_helpers():
     assert memory.cosine([1, 0], [0, 1]) == pytest.approx(0)
     assert memory.clean_fact("  Prefers   dark mode ") == "Prefers dark mode"
     assert memory.clean_fact("token ghp_abcdefghijklmnopqrstu") is None
-
-
-# ---------------------------------------------------------------- context
 
 
 def test_trim_tool_results_keeps_recent():
@@ -330,7 +315,7 @@ def test_long_chat_is_condensed_into_a_summary(client):
         conv = events[0]["conversation_id"]
         notices += [e["message"] for e in events if e["type"] == "notice"]
     assert llm.summary_requests, "expected the history to be summarized"
-    assert any("Condensing" in n for n in notices)  # the user is told
+    assert any("Condensing" in n for n in notices)
     stored = client.get(f"/api/conversations/{conv}", headers=AUTH).json()
     assert stored["summary"].startswith("SUMMARY") and stored["summary_upto"]
     last = llm.chat_requests[-1]["messages"]
@@ -350,13 +335,11 @@ def test_chat_details_show_what_memory_did_there(client):
     assert learned["action"] == "remembered" and learned["text"] == "Has a cat named Miso"
     assert learned["exists"] and details["subagents"] == []
 
-    # Another chat recalls the fact: listed once, however many times it's used.
     second = chat(client, FakeLLM(), "how is my cat Miso doing?")[0]["conversation_id"]
     chat(client, FakeLLM(), "is Miso eating well?", conversation_id=second)
     recalled = client.get(f"/api/conversations/{second}/details", headers=AUTH).json()["memories"]
     assert [(m["action"], m["text"]) for m in recalled] == [("recalled", "Has a cat named Miso")]
 
-    # Forgotten facts stay in the log, marked as gone.
     client.delete(f"/api/memory/{learned['memory_id']}", headers=AUTH)
     after = client.get(f"/api/conversations/{first}/details", headers=AUTH).json()["memories"]
     assert after[0]["exists"] is False and after[0]["text"] == "Has a cat named Miso"

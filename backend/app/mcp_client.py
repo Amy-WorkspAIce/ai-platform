@@ -100,7 +100,7 @@ class McpClient:
         session, info = await self._open()
         tools: list[dict] = []
         cursor = None
-        for _ in range(20):  # pages
+        for _ in range(20):
             params = {"cursor": cursor} if cursor else {}
             result = await self._request("tools/list", params, session)
             tools += [t for t in result.get("tools") or [] if isinstance(t, dict) and t.get("name")]

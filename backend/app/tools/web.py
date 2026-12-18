@@ -115,7 +115,6 @@ async def _searxng(query: str, settings: Settings, client: httpx.AsyncClient) ->
         if r.get("url")
     ]
     if not results and body.get("unresponsive_engines"):
-        # Every engine failed (blocked, CAPTCHA, timeout): let the next provider try.
         names = ", ".join(e[0] for e in body["unresponsive_engines"][:5])
         raise WebError(f"all SearXNG engines failed ({names})")
     return results
@@ -185,7 +184,6 @@ class _DDGParser(HTMLParser):
 
 
 def _ddg_url(href: str) -> str:
-    # Older markup wraps links as //duckduckgo.com/l/?uddg=<encoded target>.
     parsed = urlparse(href)
     if parsed.path.startswith("/l/") and "uddg" in parse_qs(parsed.query):
         return parse_qs(parsed.query)["uddg"][0]
@@ -196,9 +194,6 @@ def parse_duckduckgo(html: str) -> list[SearchResult]:
     parser = _DDGParser()
     parser.feed(html)
     return [r for r in parser.results if r.url.startswith("http")]
-
-
-# ---- fetching ----
 
 
 def is_public_address(host: str) -> bool:
@@ -229,7 +224,7 @@ async def _check_url(url: str, settings: Settings) -> None:
 
 async def fetch(url: str, settings: Settings, client: httpx.AsyncClient) -> str:
     """Fetch a URL and return readable text (main content for HTML pages)."""
-    for _ in range(5):  # follow redirects manually so every hop is checked
+    for _ in range(5):
         await _check_url(url, settings)
         try:
             async with client.stream(

@@ -7,7 +7,6 @@ from app.config import Settings
 
 @pytest.mark.parametrize("value", ["", "   ", "not json", '{"name": "x"}', "[1, 2]"])
 def test_bad_or_blank_providers_dont_stop_the_platform(monkeypatch, value):
-    # An empty Unraid template field sent AMY_PROVIDERS="" and the platform exited with code 1.
     monkeypatch.setenv("AMY_PROVIDERS", value)
     assert Settings(_env_file=None).providers == []
 

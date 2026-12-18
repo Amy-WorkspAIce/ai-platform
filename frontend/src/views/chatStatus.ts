@@ -26,7 +26,6 @@ const DOING: Record<string, string> = {
   recall_memory: "Checking memory",
 };
 
-// Their summary is a long prompt, which says little in a one-line status.
 const NO_DETAIL = new Set(["generate_image", "edit_image", "generate_video", "speak", "ask_models"]);
 
 /** "docs_append_text" -> "Docs: append text". */

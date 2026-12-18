@@ -76,7 +76,7 @@ def require_api_key(
             detail=f"The key '{record['name']}' can only use the OpenAI-compatible API (/v1).",
         )
     request.state.api_key_name = record["name"]
-    if record["scope"] in HUB_SCOPES:  # a hub service account: only what its scopes allow
+    if record["scope"] in HUB_SCOPES:
         from app.scopes import SCOPES
 
         request.state.scopes = frozenset(hub_scopes(record))

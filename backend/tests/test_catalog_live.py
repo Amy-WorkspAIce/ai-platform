@@ -31,13 +31,10 @@ def annotated(*families):
     return [catalog.annotate(f, GPU_11GB, set(), set()) for f in families]
 
 
-# ---- perfect match ----
-
-
 def test_perfect_match_prefers_the_biggest_model_that_fits():
     [f] = annotated(fam("qwen", [0.5, 2.5, 5.2, 9.3, 20]))
     best = [v["tag"] for v in f["variants"] if v["best"]]
-    assert best == ["qwen:5.2"]  # 9.3 GB needs ~12 GB with overhead -> partial
+    assert best == ["qwen:5.2"]
 
 
 def tags(result):
@@ -45,18 +42,15 @@ def tags(result):
 
 
 def test_perfect_sort_is_one_flat_list_biggest_fitting_first():
-    # The Gemma case: 1B and 4B fit, so 4B must come first - across all families.
     models = annotated(
         fam("gemma3", [0.8, 3.3, 8.1, 17.4]),
         fam("tiny", [0.4], popularity=10**9),
         fam("huge", [40]),
     )
     order = tags(catalog.browse(models, sort="perfect"))
-    # Bigger models that fit come first, even against an absurdly popular tiny one...
     assert order[:2] == ["gemma3:8.1", "gemma3:3.3"]
-    # ...but among tiny models (similar size), the far more popular one wins.
     assert order.index("tiny:0.4") < order.index("gemma3:0.8")
-    assert order.index("gemma3:17.4") > order.index("tiny:0.4")  # partial after GPU fits
+    assert order.index("gemma3:17.4") > order.index("tiny:0.4")
     assert order[-1] == "huge:40"
 
 
@@ -74,9 +68,7 @@ def test_perfect_match_weighs_popularity_and_age_between_similar_sizes():
     hw = Hardware(gpus=[Gpu("big", 16, 15)], ram_total_gb=64, disk_free_gb=500)
     rows = [catalog.annotate(f, hw, set(), set()) for f in (old, new, tiny)]
     order = tags(catalog.browse(rows, sort="perfect"))
-    # The current, popular 12B-class model beats the slightly bigger two-year-old one...
     assert order[0] == "gemma3:8.2"
-    # ...and even a hugely popular tiny model doesn't beat models that are much more capable.
     assert order[-1] == "tiny:0.4"
 
 
@@ -97,7 +89,7 @@ def test_age_days(text, days):
 
 def test_other_sorts():
     models = annotated(fam("tiny", [0.4], popularity=10**9), fam("mid", [5.0]), fam("huge", [40]))
-    assert tags(catalog.browse(models, sort="fit"))[0] == "tiny:0.4"  # most headroom
+    assert tags(catalog.browse(models, sort="fit"))[0] == "tiny:0.4"
     assert tags(catalog.browse(models, sort="name")) == ["huge:40", "mid:5.0", "tiny:0.4"]
     assert tags(catalog.browse(models, sort="size_desc"))[0] == "huge:40"
     assert tags(catalog.browse(models, sort="size_asc"))[0] == "tiny:0.4"
@@ -161,8 +153,6 @@ def test_merge_drops_live_duplicates_of_curated_tags():
     assert tags.count("qwen3:8b") == 1
 
 
-# ---- Ollama library parsing ----
-
 LIBRARY_HTML = """
 <ul>
 <li><a href="/library/qwen3" class="group">
@@ -193,9 +183,7 @@ def test_parse_ollama_library():
     assert q["capabilities"] == ["tools", "thinking"] and q["sizes"] == ["0.6b", "8b"]
     assert q["pulls"] == 39_600_000
     fq = live.ollama_family(q, {"qwen3:8b": 5.23})
-    # Mentioning code in passing doesn't make it a code model...
     assert fq["use_cases"] == ["chat", "reasoning", "agent"] and fq["tools"]
-    # ...but the name (or an explicit "code generation" description) does.
     coder = live.ollama_family({**q, "name": "qwen2.5-coder"}, {})
     assert "code" in coder["use_cases"]
     assert [v["size_gb"] for v in fq["variants"]] == [0.56, 5.23]
@@ -213,9 +201,6 @@ def test_parse_ollama_library():
 )
 def test_params_from_label(label, params):
     assert live.params_from_label(label) == params
-
-
-# ---- Hugging Face ----
 
 
 def test_hf_family_filters_and_gating():
@@ -292,9 +277,6 @@ def test_diffusers_spec_gated():
     client = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(401)))
     with pytest.raises(PermissionError):
         asyncio.run(live.diffusers_spec("org/gated", client, None))
-
-
-# ---- settings API ----
 
 
 @pytest.fixture
@@ -376,7 +358,7 @@ def test_an_unwritable_cache_only_warns(tmp_path, caplog):
     """AMY-66: a cache folder the app can't write (made by root or another PUID) logs a
     warning; the catalog keeps working from memory."""
     blocked = tmp_path / "not-a-folder"
-    blocked.write_text("")  # a file where the cache folder should be: mkdir/write fail
+    blocked.write_text("")
     lc = live.LiveCatalog(blocked / "catalog", httpx.AsyncClient())
     lc._sizes["qwen3:4b"] = 2.5
     with caplog.at_level("WARNING"):

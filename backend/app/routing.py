@@ -11,7 +11,7 @@ import re
 from app import catalog, hardware
 
 PURPOSES = ("chat", "coding")
-AUTO = "auto"  # the chat box's "pick for me" model
+AUTO = "auto"
 
 CODER = re.compile(
     r"coder|codestral|devstral|codellama|starcoder|codegemma|granite-code|codegeex|"
@@ -19,7 +19,6 @@ CODER = re.compile(
     re.I,
 )
 
-# Signs a chat message is about code: fenced code, a stack trace, or programming vocabulary.
 _FENCE = re.compile(r"```|^( {4}|\t)\S", re.M)
 _TRACE = re.compile(
     r"Traceback \(most recent call last\)|\bat [\w.$]+\(.*:\d+\)|\w+(Error|Exception):|"

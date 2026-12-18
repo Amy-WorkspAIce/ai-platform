@@ -51,7 +51,6 @@ const FIT_FILTER_LABEL: Record<FitFilter, string> = {
 };
 
 function sortParams(sort: Sort): { sort: SortKey; reverse: boolean } {
-  // Size reverses to its own ascending order so models with unknown size stay last.
   if (sort.column === "size") return { sort: sort.reverse ? "size_asc" : "size_desc", reverse: false };
   return { sort: COLUMN_SORT[sort.column].key, reverse: sort.reverse };
 }
@@ -90,7 +89,6 @@ export function ModelsView({ api, onModelsChanged, onUseModel, onOpenSettings }:
     }
   }, [api]);
 
-  // After installs/deletes, re-fetch the table so "installed" states are current.
   const changed = useCallback(async () => {
     await refresh();
     await loadModelTable(api, true).catch(() => undefined);
@@ -480,7 +478,6 @@ function Action({ row: r, install, remove, use, pulls, onOpenSettings }: { row: 
   if (r.installed) {
     return (
       <span className="row-actions">
-        {/* Media models are used automatically when you ask in chat (Settings can pin one). */}
         {r.engine === "ollama" && !r.use_cases.includes("embedding") && (
           <button className="secondary" onClick={() => use(r)}>
             Chat

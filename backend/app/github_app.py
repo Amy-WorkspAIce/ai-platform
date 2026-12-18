@@ -21,7 +21,6 @@ NAME = "GitHub"
 REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MAX_TEXT = 12_000
-# Words in a message that load the GitHub tools (besides "GitHub" itself).
 ALIASES = ("repo", "repository", "repositories", "pull request", "pr", "commit", "ci run")
 
 STR = {"type": "string"}

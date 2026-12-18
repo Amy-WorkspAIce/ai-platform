@@ -22,11 +22,11 @@ def test_split_into_pieces():
         "cd",
         "npm test",
     ]
-    assert labels('echo "a && b; c" | grep a') == ["echo", "grep"]  # quoted separators aren't
+    assert labels('echo "a && b; c" | grep a') == ["echo", "grep"]
     assert labels("FOO=1 BAR=2 python -m pytest -q") == ["python -m pytest"]
     assert labels("pip install 'requests>=2'") == ["pip install"]
     assert labels("ls; make\nmake test || true &") == ["ls", "make", "make test", "true"]
-    assert labels("git -C repo status") == ["git repo"]  # options skipped; "repo" is the first word
+    assert labels("git -C repo status") == ["git repo"]
     assert labels("npm run build \\\n  --silent") == ["npm run"]
     p = split_command("grep a b.txt > out.txt 2>&1")[0]
     assert p.redirects == [(">", "out.txt"), (">&", "1")]
@@ -76,11 +76,9 @@ def test_rules_allow_only_when_every_piece_matches(tmp_path):
     rules.add(offers[1], "workspace:ws")
     assert rules.allowed_by("run_command", {"command": "git clone u && npm test"}, "ws")
     assert rules.allowed_by("run_command", {"command": "git clone u && npm test"}, "other") is None
-    # A rule never covers a risky piece, or a different subcommand.
     assert rules.allowed_by("run_command", {"command": "git clone u && rm -rf u"}, "ws") is None
     assert rules.allowed_by("run_command", {"command": "git push"}, "ws") is None
     assert rules.allowed_by("run_command", {"command": "npm test > /tmp/x"}, "ws") is None
-    # Saving the same rule twice keeps one; rules can be listed and removed.
     rules.add(offers[0], "global")
     listed = rules.all()
     assert len(listed) == 2 and {r["label"] for r in listed} == {"`git clone`", "`npm test` in ws"}
@@ -101,7 +99,6 @@ def test_file_and_tool_rules(tmp_path):
     assert rules.allowed_by("edit_file", {"path": "src/other.py"}, "ws") is None
     assert rules.allowed_by("edit_file", {"path": "src/app/../../x.py"}, "ws") is None
     assert rules.offers("write_file", {"path": "../x"}) == []
-    # Other tools: by name, never when destructive.
     assert rules.offers("delete_document", {}, destructive=True) == []
     rules.add(rules.offers("github_comment", {}, title="github comment")[0], "global")
     assert rules.allowed_by("github_comment", {}, None) == "github_comment"
@@ -116,7 +113,6 @@ def test_agent_run_uses_and_saves_rules(tmp_path):
     for t in workspace_tools(Workspace(ws_dir), 60):
         toolset.add(t)
 
-    # First run: the card offers rules; approving with one saves it.
     run = AgentRun(workspace="ws", approvals=rules)
     orig = run.resolve
     run.resolve = lambda call_id, approve: orig(call_id, approve, rule=0)  # type: ignore[method-assign]
@@ -126,7 +122,6 @@ def test_agent_run_uses_and_saves_rules(tmp_path):
     assert [o["label"] for o in call["offers"]] == ["Always allow edits anywhere in this workspace"]
     assert [r["label"] for r in rules.all()] == ["edits in `./` in ws"]
 
-    # Next run: no question, and the card says which rule allowed it.
     run = AgentRun(workspace="ws", approvals=rules)
     events, _, _ = asyncio.run(drive(run, toolset, [WRITE_CALL, DONE_TURN], approve=None))
     call = next(e for e in events if e["type"] == "tool_call")

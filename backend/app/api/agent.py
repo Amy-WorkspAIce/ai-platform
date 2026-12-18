@@ -29,13 +29,10 @@ from app.tools.creative import creative_prompt, creative_tools
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_api_key)])
 
-# Memory updates still running after their chat stream closed (kept so they aren't collected).
 _learning: set[asyncio.Task] = set()
 
 WORKSPACE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
-# Every chat gets this. Without it, models treat the date as a puzzle ("my training ends in
-# 2024, is the user testing me?") and spend their thinking arguing about it.
 BASE_PROMPT = """You are Amy, an AI assistant running on the user's own server.
 
 The current date is {today}. Your training data ends before this date; that's expected and \
@@ -99,18 +96,16 @@ class AgentChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=100_000)
     conversation_id: str | None = None
     mode: Literal["chat", "agent"] = "chat"
-    # None = follow the "web access" setting (on by default); False turns it off for this chat.
     web: bool | None = None
     workspace: str | None = None
     auto_approve: bool = False
-    folder_id: str | None = None  # for a new chat: create it inside this folder
+    folder_id: str | None = None
 
 
 class ApprovalRequest(BaseModel):
     call_id: str
     approve: bool
     always: bool = False
-    # Approve and save one of the rules the card offered (its index), here or everywhere.
     rule: int | None = None
     scope: Literal["workspace", "global"] = "workspace"
 
@@ -120,7 +115,6 @@ class WorkspaceCreate(BaseModel):
     git_url: str | None = None
 
 
-# Where agent mode works when no workspace was picked (an empty folder, kept between chats).
 DEFAULT_WORKSPACE = "scratch"
 
 
@@ -183,8 +177,6 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     db: Database = state.db
     model, purpose = req.model, None
     if req.model == routing.AUTO:
-        # Auto: coding work goes to the coding model, everything else to the chat model. A chat
-        # that turned to code stays with the coding model for its follow-ups.
         prior = db.get_conversation(req.conversation_id) if req.conversation_id else None
         was_coding = (((prior or {}).get("settings") or {}).get("purpose")) == "coding"
         coding = req.mode == "agent" or was_coding or routing.looks_like_code(req.message)
@@ -201,7 +193,6 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     ws: Workspace | None = None
     if req.mode == "agent":
         if not req.workspace:
-            # No workspace picked: work in a default one, made on first use.
             req.workspace = DEFAULT_WORKSPACE
             (workspaces_root(request) / DEFAULT_WORKSPACE).mkdir(exist_ok=True)
         ws = get_workspace(request, req.workspace)
@@ -211,15 +202,11 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     if web:
         for tool in web_tools(state.settings, state.http):
             toolset.add(tool)
-    # Delegation: image/video/speech tools for whatever media models are installed. The
-    # models they (and ask_models) hand work to are logged as the chat's sub-agents.
     tracker = Tracker(db)
     media_tools = creative_tools(request.app)
     for tool in media_tools:
         toolset.add(track_media(request.app, tool, tracker))
 
-    # Connected apps (Docs, Sheets...): their tools, and a note on what each is for. Chosen
-    # once the history is known (below): with many apps, only the ones this chat needs.
     apps = await state.connectors.for_chat()
 
     settings = {"mode": req.mode, "web": web, "workspace": req.workspace, "purpose": purpose}
@@ -253,13 +240,10 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     us = state.user_settings
     rules = rulesets.effective(db, conv.get("folder_id"), ws and req.workspace, req.mode)
     project = rulesets.project_rules(ws.root) if ws else []
-    # A panel of other models, only when a rule asks for one: offered unasked, small models
-    # consult it for everything.
     if rulesets.wants_panel(rules, project):
         others = await rulesets.chat_model_ids(request.app)
         if len(others) > 1:
             toolset.add(rulesets.ask_models_tool(request.app, others, tracker))
-    # Memory: facts that clearly relate to the message, and a tool to look up the rest.
     remembered = db.list_memories() if us.memory_enabled else []
     recalled = await memory.recall(request.app, req.message) if remembered else []
 
@@ -284,11 +268,8 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         apps=connectors.prompt(apps),
         github=us.github().username,
     )
-    # What the user said earlier in this chat, so "remember that" can refer back to it.
     earlier = [m["content"] for m in history if m.get("role") == "user" and m.get("content")]
 
-    # Context budget for the conversation itself: window minus system prompt, tool
-    # definitions, the new message and room for the reply.
     fixed = context.estimate_tokens(system) + context.estimate_tokens(toolset.schemas())
     budget = window - context.RESERVE_FOR_REPLY - fixed - context.estimate_tokens(req.message)
     context.trim_tool_results(history)
@@ -326,7 +307,7 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
             state.http, provider, upstream, history[:cut], summary, window
         )
         if new_summary is None:
-            return  # fall back to trimming (below) and the server's own truncation
+            return
         summary = new_summary
         db.update_conversation(conv_id, summary=summary, summary_upto=history_ids[cut - 1])
         history = history[cut:]
@@ -335,8 +316,6 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         """Update long-term memory from this exchange (after the answer is shown)."""
         if not (us.memory_enabled and us.memory_auto and replies):
             return
-        # Coding models follow the memory instructions poorly (they "remember" facts about the
-        # code), so a general chat model does this when one is installed.
         mem_provider, mem_model = provider, upstream
         if routing.is_coder(model):
             general = await routing.pick(request.app, "chat")
@@ -382,15 +361,13 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
                 - context.estimate_tokens(toolset.schemas()),
             )
             await run.emit({"type": "answer_done"})
-            # Leaving the chat closes the stream and cancels this run; the memory update (slow
-            # with reasoning models) must survive that, so it runs as its own task.
             task = asyncio.create_task(learn())
             _learning.add(task)
             task.add_done_callback(_learning.discard)
             await asyncio.shield(task)
         except ModelError as exc:
             await run.emit({"type": "error", "message": str(exc)})
-        except Exception as exc:  # surface anything unexpected to the user
+        except Exception as exc:
             await run.emit({"type": "error", "message": f"{type(exc).__name__}: {exc}"})
             raise
         finally:
@@ -408,7 +385,6 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
                 if event["type"] == "done":
                     break
         finally:
-            # Client disconnected (Stop button) or run finished: stop any running tool.
             task.cancel()
             state.agent_runs.remove(run.id)
 
@@ -433,9 +409,6 @@ async def approve(request: Request, run_id: str, body: ApprovalRequest) -> dict:
     return {"ok": True, "auto_approve": run.auto_approve}
 
 
-# ---- "always allow" rules ----
-
-
 @router.get("/approval-rules")
 async def list_approval_rules(request: Request) -> list[dict]:
     return request.app.state.approval_rules.all()
@@ -455,9 +428,6 @@ def sse(event: dict) -> str:
 def title_from(text: str) -> str:
     line = text.strip().split("\n")[0].strip()
     return line if len(line) <= 60 else line[:57] + "…"
-
-
-# ---- workspaces ----
 
 
 async def _git(args: list[str], cwd: Path, ws_env: dict, timeout: float = 15) -> str | None:

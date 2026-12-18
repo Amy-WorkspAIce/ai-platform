@@ -1,6 +1,6 @@
 """Resend (rewind) and New chat from here (fork)."""
 
-from tests.test_agent import AUTH, client  # noqa: F401 - the client fixture
+from tests.test_agent import AUTH, client  # noqa: F401
 
 
 def chat(c, n: int) -> str:
@@ -28,7 +28,6 @@ def test_rewind_removes_the_message_and_what_came_after(client):  # noqa: F811
     r = client.post(f"/api/conversations/{cid}/rewind", headers=AUTH, json={"user_index": 2})
     assert r.json() == {"message": "q2"}
     assert contents(client, cid) == ["q0", "a0", "q1", "a1"]
-    # a message that got no reply (e.g. the model errored) can be rewound too
     client.post(
         f"/api/conversations/{cid}/messages", headers=AUTH, json={"role": "user", "content": "q2"}
     )
@@ -82,4 +81,4 @@ def test_fork_copies_up_to_the_end_of_that_turn(client):  # noqa: F811
         "a1",
         "q2",
         "a2",
-    ]  # the original is untouched
+    ]

@@ -22,15 +22,11 @@ from app.tools.workspace import ToolError
 
 log = logging.getLogger(__name__)
 
-# How long a connector's tool list is reused before asking the app again.
 CACHE_SECONDS = 60
-# A connector that doesn't answer this fast is left out of the chat (it's retried next time).
 LIST_TIMEOUT = 8
 CALL_TIMEOUT = 120
-# When all apps' tools together take more than this share of the context window, only the
-# apps a chat needs are loaded (see choose_open).
 APP_TOOL_SHARE = 0.25
-CHARS_PER_TOKEN = 3.0  # tool schemas are JSON: denser in tokens than prose
+CHARS_PER_TOKEN = 3.0
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,29}$")
 _UNSAFE = re.compile(r"[^a-zA-Z0-9_-]")
 
@@ -48,7 +44,7 @@ class Status:
 
 class Connectors:
     def __init__(self, state):
-        self.state = state  # the app's state: its database and HTTP client
+        self.state = state
         self.status: dict[str, Status] = {}
 
     @property
@@ -96,7 +92,6 @@ class Connectors:
             for connector, status in zip(enabled, statuses, strict=True)
             if not status.error
         ]
-        # GitHub, built in: offered once a token is set (Settings → Connected apps).
         us = getattr(self.state, "user_settings", None)
         auth = us.github() if us else None
         if auth and auth.token and us.github_enabled and github_app.ID not in {a.id for a in apps}:
@@ -118,7 +113,6 @@ class Connectors:
         name = _UNSAFE.sub("_", f"{connector['id']}_{remote}")[:64]
         about = spec.get("description") or spec.get("title") or remote
         hints = spec.get("annotations") or {}
-        # MCP's defaults: a tool may change things, and changes may be destructive.
         mutating = not hints.get("readOnlyHint", False) and hints.get("destructiveHint", True)
         schema = spec.get("inputSchema") or {"type": "object", "properties": {}}
 
@@ -139,7 +133,6 @@ class Connectors:
             run,
             mutating=bool(mutating),
             summary_arg=_summary_arg(schema),
-            # Only destructive app tools ask for approval at all; never "always allow" them.
             destructive=bool(mutating),
         )
 
@@ -161,7 +154,6 @@ class ChatApp:
     instructions: str
     tools: list[Tool]
     open: bool = False
-    # Other words that mean this app in a message ("repo", "pull request" for GitHub).
     aliases: tuple[str, ...] = ()
 
     @property
@@ -261,6 +253,6 @@ def prompt(apps: list[ChatApp]) -> str | None:
         state = "" if a.open else f" (closed: open_app(app='{a.id}'))"
         about = a.instructions.strip()
         if not a.open:
-            about = about.split("\n")[0][:200]  # a closed app's note stays short
+            about = about.split("\n")[0][:200]
         lines.append(f"- {a.name}{state}" + (f": {about}" if about else ""))
     return "\n".join(lines)

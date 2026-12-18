@@ -33,3 +33,8 @@ plus web UI) packaged as a single container, Unraid-first but portable.
   `--magenta` for the one primary action, `--cyan` for anything Amy does), sharp corners,
   no gradients, no emoji in the UI (use `src/icons.tsx`). Name: `Amy-WorkspAIce`.
 - License is AGPL-3.0; only add dependencies with compatible licenses.
+- **No comments in code** (ADR-0018). Explain with clear names, and Python docstrings or JSDoc
+  on declarations. A workaround, to-do or known limit goes on a card in the AMY backlog, never
+  in a comment. Linter directives (`# noqa`, `# type: ignore`, `// @ts-expect-error`) are fine.
+  CI enforces it: `python scripts/no_comments.py` (Python, YAML, TOML, shell, Dockerfiles) and
+  `node ../scripts/no-comments.mjs` from `frontend/` (TS, JS, CSS, HTML).

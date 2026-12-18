@@ -7,7 +7,7 @@ import httpx
 
 from app.catalog import live, speech
 from app.engines import ENGINES, EngineManager
-from tests.test_delegation import AUTH, client, install  # noqa: F401 - fixture
+from tests.test_delegation import AUTH, client, install  # noqa: F401
 
 
 def listing(repo, lib=None, tags=()):
@@ -29,7 +29,6 @@ def test_runtime_is_picked_from_the_library():
     assert speech.runtime_for(listing("Serveurperso/OmniVoice-GGUF", "gguf")) is None
     vits = listing("facebook/mms-tts-eng", "transformers", ["transformers", "vits"])
     assert speech.runtime_for(vits) == "tts-transformers"
-    # transformers alone isn't enough: VibeVoice etc. need custom code.
     assert speech.runtime_for(listing("microsoft/VibeVoice-1.5B", "transformers")) is None
     assert all(rt in ENGINES for rt in speech.RUNTIMES)
 
@@ -39,8 +38,8 @@ def test_newer_engines_are_routed():
     assert rt(listing("Supertone/supertonic-3", "supertonic")) == "tts-supertonic"
     assert rt(listing("KittenML/kitten-tts-2", None, ["gguf"])) == "tts-kitten"
     assert rt(listing("kyutai/tts-1.6b-en_fr", "moshi")) == "tts-kyutai"
-    assert rt(listing("kyutai/moshiko-pytorch-bf16", "moshi")) is None  # speech-to-speech
-    assert rt(listing("kyutai/tts-voices")) is None  # a voice library, not a model
+    assert rt(listing("kyutai/moshiko-pytorch-bf16", "moshi")) is None
+    assert rt(listing("kyutai/tts-voices")) is None
     assert rt(listing("kyutai/pocket-tts", "pocket-tts")) == "tts-pocket"
     parler = listing("parler-tts/parler-tts-mini-v1", "transformers", ["parler_tts"])
     assert rt(parler) == "tts-parler"
@@ -48,7 +47,7 @@ def test_newer_engines_are_routed():
     assert rt(listing("samuel-vitorino/sopro-v2-turbo", "sopro")) == "tts-sopro"
     assert rt(listing("ekwek/Soprano-1.1-80M", "transformers")) == "tts-soprano"
     assert rt(listing("Zyphra/Zonos-v0.1-transformer", "zonos")) == "tts-zonos"
-    assert rt(listing("Zyphra/Zonos-v0.1-hybrid", "zonos")) is None  # CUDA-only kernel
+    assert rt(listing("Zyphra/Zonos-v0.1-hybrid", "zonos")) is None
     assert rt(listing("neuphonic/neutts-air")) == "tts-neutts"
     assert rt(listing("neuphonic/neutts-air-q4-gguf", None, ["gguf"])) is None
     assert rt(listing("OuteAI/Llama-OuteTTS-1.0-1B", "outetts")) == "tts-outetts"
@@ -58,7 +57,7 @@ def test_newer_engines_are_routed():
     assert rt(listing("pnnbao-ump/VieNeu-TTS-v3-Turbo")) == "tts-vieneu"
     csm = listing("sesame/csm-1b", "transformers", ["transformers", "csm"])
     assert rt(csm) == "tts-transformers"
-    assert rt(listing("nari-labs/Dia-1.6B-0626", None, ["dia"])) is None  # GPU only
+    assert rt(listing("nari-labs/Dia-1.6B-0626", None, ["dia"])) is None
     assert "withdrew" in speech.unsupported_reason(listing("microsoft/VibeVoice-1.5B"))
     assert "Apple" in speech.unsupported_reason(listing("mlx-community/Kokoro-82M-bf16", "mlx"))
 
@@ -118,7 +117,7 @@ def test_audio_spec_for_a_speech_model():
     cfg = spec["engine_config"]
     assert cfg["runtime"] == "tts-xtts" and cfg["backend"] == "xtts" and cfg["task"] == "speech"
     assert cfg["source"]["allow_patterns"] == ["*.json", "*.pth"]
-    assert spec["size_gb"] == 1.8  # the demo audio isn't downloaded
+    assert spec["size_gb"] == 1.8
 
 
 def test_runtime_routing():
@@ -147,7 +146,6 @@ def test_speech_is_served_by_the_models_runtime(client):  # noqa: F811
     payload = client.fake.calls[-1][1]
     assert payload["config"]["backend"] == "xtts" and payload["text"] == "hi"
     assert client.fake.engines[-1] == "tts-xtts"
-    # It's an ordinary installed speech model for everything else.
     models = client.get("/api/settings", headers=AUTH).json()["models"]["speech"]["installed"]
     assert [m["id"] for m in models] == ["audio/coqui/XTTS-v2"]
 
@@ -169,15 +167,15 @@ def test_a_runtime_goes_with_its_last_model(tmp_path):
     _fake_model(m, "SWivid/E2-TTS", "tts-f5")
 
     asyncio.run(m.delete_model("audio", "SWivid/F5-TTS"))
-    assert (m.root / "tts-f5").exists()  # E2-TTS still uses it
+    assert (m.root / "tts-f5").exists()
     m._installing["tts-f5"] += 1
     asyncio.run(m.delete_model("audio", "SWivid/E2-TTS"))
-    assert (m.root / "tts-f5").exists()  # another model is installing onto it
+    assert (m.root / "tts-f5").exists()
     m._installing["tts-f5"] -= 1
     _fake_model(m, "SWivid/E2-TTS", "tts-f5")
     asyncio.run(m.delete_model("audio", "SWivid/E2-TTS"))
     assert not (m.root / "tts-f5").exists()
-    assert (m.root / "audio").exists()  # the base engine stays
+    assert (m.root / "audio").exists()
 
 
 def test_installs_that_would_fill_the_disk_are_refused(tmp_path, monkeypatch):
@@ -192,7 +190,7 @@ def test_installs_that_would_fill_the_disk_are_refused(tmp_path, monkeypatch):
     variant = {"tag": "SWivid/F5-TTS", "size_gb": 1.35, "engine_config": {"runtime": "tts-f5"}}
     monkeypatch.setattr(shutil, "disk_usage", lambda _: usage(0, 0, 10e9))
     try:
-        m.check_space("tts-f5", variant)  # 1.35 GB + a GPU runtime + the margin > 10 GB
+        m.check_space("tts-f5", variant)
     except EngineError as exc:
         assert "Not enough disk space" in str(exc)
     else:

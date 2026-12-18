@@ -31,7 +31,7 @@ def configs() -> list[uvicorn.Config]:
                 port=port,
                 ssl_certfile=str(tls / "cert.pem"),
                 ssl_keyfile=str(tls / "key.pem"),
-                lifespan="off",  # the HTTP server runs the app's startup and shutdown
+                lifespan="off",
                 **common,
             )
         )
@@ -43,7 +43,6 @@ async def main() -> None:
     if len(servers) > 1:
         print(f"[amy] HTTPS on :{servers[1].config.port}", flush=True)
     tasks = [asyncio.create_task(s.serve()) for s in servers]
-    # When one stops (a signal, or a port already in use), stop the other too.
     _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     for s in servers:
         s.should_exit = True

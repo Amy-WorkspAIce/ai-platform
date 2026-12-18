@@ -28,12 +28,10 @@ from app.db import Database, new_id
 COMMAND_TOOLS = {"run_command"}
 FILE_TOOLS = {"write_file", "edit_file"}
 
-# Programs whose first word after options is the interesting part (git *clone*, npm *test*).
 SUBCOMMANDS = {
     "git", "npm", "pnpm", "yarn", "bun", "npx", "pip", "pip3", "uv", "cargo", "go", "docker",
     "gh", "dotnet", "poetry", "apt", "apt-get", "brew", "make", "kubectl", "deno", "rustup",
 }  # fmt: skip
-# Never ruled: they delete, escalate, or run whatever they're given.
 RISKY_PROGRAMS = {
     "rm", "rmdir", "sudo", "su", "doas", "dd", "shred", "shutdown", "reboot", "halt", "poweroff",
     "kill", "killall", "pkill", "eval", "exec", "source", ".", "bash", "sh", "zsh", "dash", "fish",
@@ -52,8 +50,8 @@ class ParseError(ValueError):
 @dataclass
 class Piece:
     words: list[str]
-    redirects: list[tuple[str, str]] = field(default_factory=list)  # (operator, target)
-    complex: bool = False  # command substitution, subshells, process substitution
+    redirects: list[tuple[str, str]] = field(default_factory=list)
+    complex: bool = False
 
     @property
     def program(self) -> str:
@@ -129,7 +127,7 @@ def split_command(command: str) -> list[Piece]:
     current = Piece(words=[])
     word: list[str] = []
     in_word = False
-    redirect: str | None = None  # an operator waiting for its target word
+    redirect: str | None = None
     i, n = 0, len(command)
 
     def end_word() -> None:
@@ -148,7 +146,6 @@ def split_command(command: str) -> list[Piece]:
         end_word()
         if redirect is not None:
             raise ParseError("redirect without a target")
-        # Leading VAR=value assignments aren't the program.
         while current.words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", current.words[0]):
             current.words.pop(0)
         if current.words or current.redirects or current.complex:
@@ -159,7 +156,7 @@ def split_command(command: str) -> list[Piece]:
         c = command[i]
         two = command[i : i + 2]
         if c == "\\" and i + 1 < n:
-            if command[i + 1] != "\n":  # a backslash-newline just continues the line
+            if command[i + 1] != "\n":
                 word.append(command[i + 1])
                 in_word = True
             i += 2
@@ -198,7 +195,6 @@ def split_command(command: str) -> list[Piece]:
             end_piece()
             i += 1
         elif c in "<>" or two == "&>":
-            # "2>" / "1>": a file-descriptor number right before the operator isn't a word.
             if in_word and "".join(word).isdigit():
                 word, in_word = [], False
             else:
@@ -215,9 +211,6 @@ def split_command(command: str) -> list[Piece]:
             i += 1
     end_piece()
     return pieces
-
-
-# ---------------------------------------------------------------------------- rules
 
 
 def _norm_prefix(path: str) -> str | None:
@@ -240,12 +233,12 @@ class Offer:
     """A rule the approval card can offer."""
 
     label: str
-    kind: str  # command, file or tool
+    kind: str
     tool: str
     program: str | None = None
     subcommand: str | None = None
     path_prefix: str | None = None
-    workspace_only: bool = False  # file rules only make sense inside one workspace
+    workspace_only: bool = False
 
     def public(self) -> dict:
         return {"label": self.label, "kind": self.kind, "workspace_only": self.workspace_only}
@@ -254,8 +247,6 @@ class Offer:
 class ApprovalRules:
     def __init__(self, db: Database):
         self.db = db
-
-    # -- storage
 
     def all(self) -> list[dict]:
         with self.db.connect() as db:
@@ -301,10 +292,8 @@ class ApprovalRules:
         scopes = ["global"] + ([f"workspace:{workspace}"] if workspace else [])
         marks = ",".join("?" * len(scopes))
         with self.db.connect() as db:
-            rows = db.execute(f"SELECT * FROM approval_rules WHERE scope IN ({marks})", scopes)  # noqa: S608 (fixed placeholders)
+            rows = db.execute(f"SELECT * FROM approval_rules WHERE scope IN ({marks})", scopes)  # noqa: S608
             return [dict(r) for r in rows.fetchall()]
-
-    # -- deciding
 
     def allowed_by(
         self, tool: str, args: dict, workspace: str | None, destructive: bool = False
