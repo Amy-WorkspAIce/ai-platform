@@ -31,6 +31,7 @@ from app.api import (
 from app.api import settings as settings_api
 from app.api_keys import ApiKeys
 from app.approvals import ApprovalRules
+from app.brain_memory import BrainMemory
 from app.catalog.live import LiveCatalog
 from app.config import Settings, get_settings
 from app.connectors import Connectors
@@ -95,6 +96,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.people, settings.hub_url, app.state.api_key, lambda: app.state.http
     )
     app.state.db = Database(settings.data_dir / "amy.db", who=app.state.accounts.owner_key)
+    app.state.brain_memory = BrainMemory(
+        settings.brain_url, settings.brain_key, lambda: app.state.http, app.state.accounts
+    )
     app.state.approval_rules = ApprovalRules(app.state.db)
     app.state.connectors = Connectors(app.state)
     app.state.engines = EngineManager(

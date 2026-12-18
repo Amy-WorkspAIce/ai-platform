@@ -388,6 +388,8 @@ a.button.secondary { background: var(--surface-2); }
 .memory-note .link { font-size: inherit; color: var(--muted); padding: 0; }
 .memory-note .link:hover { color: var(--accent); }
 .memory-switches { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+.brain-note { margin-bottom: 1rem; border-color: var(--cyan, currentColor); }
+.brain-note p { margin: 0 0 0.5rem; }
 .fact-list { display: flex; flex-direction: column; margin-top: 0.75rem; }
 .fact { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0; }
 .fact + .fact { border-top: 1px solid var(--border); }

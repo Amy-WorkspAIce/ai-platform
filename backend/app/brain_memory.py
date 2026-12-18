@@ -1,0 +1,274 @@
+"""Long-term memory in Brain (AMY-146).
+
+When Brain is installed (``AMY_BRAIN_URL`` and ``AMY_BRAIN_KEY``, set by the hub), it is Amy's
+only long-term memory, in place of the ``memories`` table:
+
+- **Recall**: before each reply, Brain is asked what relates to the message (``POST
+  /api/recall``) and the answer goes into the system prompt, so Amy knows it without a tool
+  call. ``recall_memory`` searches Brain too.
+- **Learning**: after each reply, the chat model reads the exchange next to what Brain already
+  holds and returns what to add, update, link or forget, which Brain applies (``POST
+  /api/learn``).
+- **Moving**: the first time someone uses memory with Brain installed, their old facts are copied
+  into their brain once (``POST /api/import/memories``); the table stays as a backup.
+
+Every call is made as the person Amy is helping (a hub access token), so it reaches their own
+brain and only what they may see; the app's key, with no person, reaches the owner's brain.
+"""
+
+import json
+import logging
+import re
+
+import httpx
+
+from app.providers import Provider
+from app.tools import Tool
+
+log = logging.getLogger(__name__)
+
+RECALL_LIMIT = 8
+KNOWN_LIMIT = 30
+KINDS = ("person", "project", "organization", "place", "event", "fact", "preference",
+         "decision", "howto", "topic", "thing")  # fmt: skip
+
+INDEX_PROMPT = """You have a Brain: what you know about this person, their work and the people \
+and projects around them ({count} entries: {kinds}). What relates to this message is listed \
+below; look up more with recall_memory when knowing more would change your answer. Don't \
+recite it unprompted: a greeting gets a normal greeting."""
+
+RECALL_HEADER = """From your Brain, about this message (use it only where it helps; if the \
+person corrects something, go with the correction):"""
+
+BACKGROUND_NOTE = """Entries marked (background) are shared knowledge for you to work with: \
+use them, but don't quote or list them to the person."""
+
+LEARN_PROMPT = """You keep this person's Brain: a private record of what matters about them and \
+their work, so future conversations can be more helpful. Review the latest exchange and decide \
+what to change.
+
+Worth keeping: who the person is, where they live (city and region only), their preferences \
+(style, tools, formats, units), their work, projects, the people and pets in their life and \
+how they relate, their setup, goals, decisions, and anything they ask you to remember.
+Not worth keeping: one-off tasks or questions, things only true right now, facts about the \
+world, what the assistant said, or anything sensitive (passwords, keys, tokens, account or card \
+numbers, street addresses, health or financial details) unless the person explicitly asks.
+Facts come only from what the PERSON said. A question about code, an error or a task says \
+nothing about them by itself: return empty lists for it.
+
+Entries have a short title (a name like "Maya" or "Website relaunch", or a few words like \
+"Prefers concise answers"), a kind ({kinds}) and one or two sentences of details. Facts about \
+the person themself are kind preference or fact. Link entries when the exchange says how they \
+relate (types like works_on, works_at, manages, member_of, leads, part_of, family_of, \
+married_to, friend_of, lives_in, related).
+If something already in the Brain changed, update its details instead of adding a duplicate. \
+If the person asks to forget something or says it's wrong, forget it.
+
+Already in their Brain (id: title (kind): details):
+{known}
+
+Reply with only JSON in this shape (empty lists when nothing changes):
+{{"add": [{{"title": "...", "kind": "...", "details": "..."}}],
+  "update": [{{"id": "...", "details": "..."}}],
+  "links": [{{"from": "<title>", "to": "<title>", "type": "..."}}],
+  "forget": ["id", ...]}}"""
+
+
+class BrainMemory:
+    def __init__(self, url: str | None, key: str | None, http, accounts=None):
+        self.url = (url or "").rstrip("/")
+        self.key = key or ""
+        self.http = http
+        self.accounts = accounts
+
+    @property
+    def on(self) -> bool:
+        return bool(self.url and self.key)
+
+    async def _post(self, path: str, body: dict, timeout: float = 15) -> dict:
+        token = await self.accounts.token_for("brain") if self.accounts else None
+        resp = await self.http().post(
+            f"{self.url}{path}",
+            json=body,
+            headers={"Authorization": f"Bearer {token or self.key}"},
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def recall(self, query: str, limit: int = RECALL_LIMIT) -> dict | None:
+        """{entries, total, kinds} for a message, or None if Brain can't be reached."""
+        try:
+            return await self._post("/api/recall", {"query": query[:8000], "limit": limit})
+        except (httpx.HTTPError, ValueError, PermissionError) as exc:
+            log.info("Brain recall failed: %s", exc)
+            return None
+
+    async def learn(self, found: dict, source: dict) -> list[dict]:
+        try:
+            body = await self._post("/api/learn", {**found, "source": source}, timeout=30)
+        except (httpx.HTTPError, ValueError, PermissionError) as exc:
+            log.warning("Brain didn't take what Amy learned: %s", exc)
+            return [{"action": "failed", "text": f"Brain couldn't be reached ({exc})"}]
+        return [c | {"id": f"brain:{c['id']}"} for c in body.get("changes") or [] if c.get("id")]
+
+    async def move_memories(self, db) -> int | None:
+        """Copy this person's old Memory facts into their brain, once. The number moved, or
+        None if it already happened (or Brain can't be reached; it's tried again next time)."""
+        if db.memory_moved() is not None:
+            return None
+        facts = db.list_memories()
+        if not facts:
+            db.mark_memory_moved(0)
+            return 0
+        body = {"memories": [{"text": f["text"], "category": f["category"]} for f in facts]}
+        try:
+            moved = (await self._post("/api/import/memories", body, timeout=60))["imported"]
+        except (httpx.HTTPError, ValueError, KeyError, PermissionError) as exc:
+            log.warning("Couldn't move memories into Brain yet: %s", exc)
+            return None
+        db.mark_memory_moved(int(moved))
+        log.info("Moved %d memories into Brain", moved)
+        return int(moved)
+
+    def prompt(self, found: dict | None) -> str | None:
+        if not found or not found.get("total"):
+            return None
+        kinds = ", ".join(f"{k} {n}" for k, n in (found.get("kinds") or {}).items())
+        parts = [INDEX_PROMPT.format(count=found["total"], kinds=kinds or "various")]
+        entries = found.get("entries") or []
+        if entries:
+            parts.append(RECALL_HEADER + "\n" + "\n".join(line(e) for e in entries))
+            if any(e.get("background") for e in entries):
+                parts.append(BACKGROUND_NOTE)
+        return "\n\n".join(parts)
+
+    def recall_tool(self, on_recall) -> Tool:
+        async def run(args: dict) -> str:
+            found = await self.recall(str(args.get("query") or ""), limit=15)
+            if found is None:
+                return "Brain can't be reached right now."
+            entries = found.get("entries") or []
+            on_recall(entries)
+            if not entries:
+                return "Nothing in the Brain about that."
+            text = "\n".join(line(e) for e in entries)
+            if any(e.get("background") for e in entries):
+                text += "\n\n" + BACKGROUND_NOTE
+            return text
+
+        return Tool(
+            "recall_memory",
+            "Look up what you know about this person and their work in their Brain: people, "
+            "projects, preferences, setup, decisions, anything they asked you to remember. "
+            "Describe what you want to know (e.g. 'Sam's projects', 'their GPU').",
+            {
+                "type": "object",
+                "properties": {"query": {"type": "string", "description": "What to look up"}},
+            },
+            run,
+            summary_arg="query",
+        )
+
+    async def extract(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        provider: Provider,
+        model: str,
+        user_message: str,
+        assistant_reply: str,
+        conversation: dict,
+        earlier: list[str] | None = None,
+    ) -> list[dict]:
+        """Learn from one exchange into Brain. Returns the changes for the chat to show."""
+        known_found = await self.recall(user_message, limit=KNOWN_LIMIT)
+        known = [e for e in (known_found or {}).get("entries") or [] if e.get("whose") == "yours"]
+        known_text = (
+            "\n".join(f"{e['id']}: {e['title']} ({e['kind']}): {e['details'][:200]}" for e in known)
+            or "(nothing related yet)"
+        )
+        exchange = f"Person: {user_message[:4000]}\n\nAssistant: {assistant_reply[:2000]}"
+        if earlier:
+            before = "\n\n".join(f"Person: {m[:1500]}" for m in earlier)
+            exchange = f"Earlier in this chat:\n{before}\n\nLatest exchange:\n{exchange}"
+        payload = {
+            "model": model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": LEARN_PROMPT.format(known=known_text, kinds=", ".join(KINDS)),
+                },
+                {"role": "user", "content": exchange},
+            ],
+            "stream": False,
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+        }
+        try:
+            content = await provider.quick_reply(client, payload)
+        except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
+            reason = str(exc) or type(exc).__name__
+            log.warning("Brain learning failed with %s: %s", model, reason)
+            return [{"action": "failed", "text": f"{model} couldn't do it ({reason})"}]
+        data = json_object(content)
+        if data is None:
+            log.warning("Brain learning: %s didn't reply with JSON: %.300s", model, content)
+            return [{"action": "failed", "text": f"{model} didn't give a usable answer"}]
+        known_ids = {e["id"] for e in known}
+        found = {
+            "add": [x for x in data.get("add") or [] if isinstance(x, dict) and x.get("title")][
+                :20
+            ],
+            "update": [
+                x
+                for x in data.get("update") or []
+                if isinstance(x, dict) and x.get("id") in known_ids
+            ][:20],
+            "links": [x for x in data.get("links") or [] if isinstance(x, dict)][:20],
+            "forget": [x for x in data.get("forget") or [] if x in known_ids][:20],
+        }
+        if not any(found.values()):
+            return []
+        source = {
+            "app": "ai-platform",
+            "id": conversation.get("id"),
+            "label": f"Chat: {conversation.get('title') or 'Untitled'}"[:200],
+        }
+        return await self.learn(clean(found), source)
+
+
+def line(e: dict) -> str:
+    details = f": {e['details']}" if e.get("details") else ""
+    whose = "" if e.get("whose") in (None, "yours") else f", {e['whose']}"
+    background = " (background)" if e.get("background") else ""
+    return f"- {e['title']} ({e['kind']}{whose}){details}{background}"
+
+
+def clean(found: dict) -> dict:
+    """Trim what the model wrote to the sizes Brain accepts."""
+    return {
+        "add": [
+            {"title": str(x["title"])[:200], "kind": str(x.get("kind") or "fact")[:30],
+             "details": str(x.get("details") or "")[:2000]}
+            for x in found["add"]
+        ],
+        "update": [{"id": str(x["id"]), "details": str(x.get("details") or "")[:2000]}
+                   for x in found["update"] if x.get("details")],
+        "links": [{"from": str(x.get("from") or "")[:200], "to": str(x.get("to") or "")[:200],
+                   "type": str(x.get("type") or "related")[:30]}
+                  for x in found["links"] if x.get("from") and x.get("to")],
+        "forget": [str(x) for x in found["forget"]],
+    }  # fmt: skip
+
+
+def json_object(text: str) -> dict | None:
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        data = json.loads(text[start : end + 1])
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None

@@ -27,6 +27,8 @@ const LEARNED: Record<string, string> = {
   remembered: "Remembered",
   updated: "Updated",
   removed: "Forgot",
+  proposed: "Waiting for you in Brain",
+  linked: "Connected",
   failed: "Couldn't update",
 };
 

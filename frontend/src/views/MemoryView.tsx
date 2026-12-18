@@ -53,11 +53,29 @@ export function MemoryView({ api, onOpenChat }: Props) {
   return (
     <div className="page memory">
       <h1>Memory</h1>
-      <p className="muted small">
-        Facts Amy has learned about you from your chats. The relevant ones are brought into new conversations so you
-        don't have to repeat yourself. Remove anything you don't want remembered; you can also say "forget that" in
-        chat. Passwords, keys and card numbers are never stored.
-      </p>
+      {state.brain ? (
+        <section className="card brain-note">
+          <p>
+            <strong>Amy's memory lives in Brain now.</strong> What she learns in chats goes into your Brain, with what she
+            learns from your documents and Tasks, and the relevant parts come into every conversation.
+          </p>
+          <p className="muted small">
+            Your Brain holds {state.brain.total} entr{state.brain.total === 1 ? "y" : "ies"}
+            {Object.keys(state.brain.kinds).length > 0 &&
+              ` (${Object.entries(state.brain.kinds)
+                .map(([k, n]) => `${k} ${n}`)
+                .join(", ")})`}
+            .{state.brain.moved && state.brain.moved.moved > 0 && ` ${state.brain.moved.moved} facts from here were moved into it ${ago(state.brain.moved.moved_at)}.`}{" "}
+            Open Brain from Home to see the map, relationships and questions. The latest entries are below.
+          </p>
+        </section>
+      ) : (
+        <p className="muted small">
+          Facts Amy has learned about you from your chats. The relevant ones are brought into new conversations so you
+          don't have to repeat yourself. Remove anything you don't want remembered; you can also say "forget that" in
+          chat. Passwords, keys and card numbers are never stored.
+        </p>
+      )}
 
       <section className="card setting">
         <div className="memory-switches">
@@ -75,7 +93,7 @@ export function MemoryView({ api, onOpenChat }: Props) {
             Learn new facts automatically
           </label>
         </div>
-        {!state.embedding_model && state.facts.length > 30 && (
+        {!state.brain && !state.embedding_model && state.facts.length > 30 && (
           <p className="muted small">
             Tip: install an embedding model (e.g. Nomic Embed Text from Models → Embeddings) for smarter recall and
             search by meaning.
@@ -192,7 +210,7 @@ export function MemoryView({ api, onOpenChat }: Props) {
         </button>
       </form>
 
-      {state.facts.length > 0 && (
+      {state.facts.length > 0 && !state.brain && (
         <button
           className="link danger forget-all"
           onClick={() => {

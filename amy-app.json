@@ -52,6 +52,13 @@
       "key_env": "AMY_API_KEY"
     }
   },
+  "requires": {
+    "brain": {
+      "url_env": "AMY_BRAIN_URL",
+      "key_env": "AMY_BRAIN_KEY",
+      "optional": true
+    }
+  },
   "key_env": "AMY_API_KEY",
   "scopes": [
     {

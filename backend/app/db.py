@@ -93,6 +93,11 @@ CREATE TABLE IF NOT EXISTS rules (
 CREATE INDEX IF NOT EXISTS rules_scope ON rules(scope);
 
 
+CREATE TABLE IF NOT EXISTS memory_moves (
+    user_id TEXT PRIMARY KEY,
+    moved INTEGER NOT NULL,
+    moved_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS memory_log (
     id TEXT PRIMARY KEY,
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -637,7 +642,7 @@ class Database:
             rows = db.execute(
                 "SELECT l.id, l.action, l.memory_id, l.created_at, "
                 "COALESCE(m.text, l.text) AS text, "
-                "m.id IS NOT NULL AS exists_ FROM memory_log l "
+                "(m.id IS NOT NULL OR l.memory_id LIKE 'brain:%') AS exists_ FROM memory_log l "
                 "LEFT JOIN memories m ON m.id = l.memory_id "
                 "WHERE l.conversation_id = ? ORDER BY l.created_at",
                 (conv_id,),
@@ -757,6 +762,22 @@ class Database:
                 (memory_id, self.memory_user()),
             )
             return gone.rowcount > 0
+
+    def memory_moved(self, user_id: str | None = None) -> dict | None:
+        """When this person's memories were moved into Brain, and how many."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT moved, moved_at FROM memory_moves WHERE user_id = ?",
+                (user_id or self.memory_user(),),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def mark_memory_moved(self, moved: int, user_id: str | None = None) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO memory_moves (user_id, moved, moved_at) VALUES (?, ?, ?)",
+                (user_id or self.memory_user(), moved, time.time()),
+            )
 
     def delete_all_memories(self, user_id: str | None = None) -> int:
         with self.connect() as db:

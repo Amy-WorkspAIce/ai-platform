@@ -71,6 +71,12 @@ call, and it can act on those apps through their APIs.
   when you share them a few messages before asking it to remember, and brings the relevant
   ones into new conversations. It works with reasoning models too. The Memory page lets you search, edit,
   add and delete them, or switch memory off. Secrets are never stored.
+- **Memory in Brain** (v0.24, with the Brain app installed): Brain becomes Amy's only long-term
+  memory. Before each reply, what Brain knows about the message (people, projects, preferences,
+  what's in Tasks) goes into Amy's instructions, with no tool call needed. After each reply, what
+  she learned goes into the person's own brain. Each person's old Memory facts are moved into
+  their brain once (the old table is kept as a backup). The Memory page then shows the latest
+  Brain entries. Without Brain, Memory works as before.
 - **Long chats just work**: old tool output is trimmed and the oldest messages are summarized
   automatically when a conversation outgrows the model's context window.
 - **Web access**: the model can search the web through a built-in, private SearXNG

@@ -249,19 +249,32 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         others = await rulesets.chat_model_ids(request.app)
         if len(others) > 1:
             toolset.add(rulesets.ask_models_tool(request.app, others, tracker))
-    remembered = db.list_memories() if us.memory_enabled else []
-    recalled = await memory.recall(request.app, req.message) if remembered else []
+    brain = state.brain_memory
+    use_brain = us.memory_enabled and brain.on
 
     def log_recalled(facts: list[dict]) -> None:
         for fact in facts:
             db.log_memory(conv_id, "recalled", fact["text"], fact["id"], once=True)
 
-    log_recalled(recalled)
-    if remembered:
-        toolset.add(memory.recall_tool(request.app, log_recalled))
-    memories = "\n\n".join(
-        p for p in (memory.index_prompt(remembered), memory.recall_prompt(recalled)) if p
-    )
+    def log_brain(entries: list[dict]) -> None:
+        log_recalled([{"text": e["title"], "id": f"brain:{e['id']}"} for e in entries])
+
+    if use_brain:
+        await brain.move_memories(db)
+        found = await brain.recall(req.message)
+        log_brain((found or {}).get("entries") or [])
+        if found and found.get("total"):
+            toolset.add(brain.recall_tool(log_brain))
+        memories = brain.prompt(found) or ""
+    else:
+        remembered = db.list_memories() if us.memory_enabled else []
+        recalled = await memory.recall(request.app, req.message) if remembered else []
+        log_recalled(recalled)
+        if remembered:
+            toolset.add(memory.recall_tool(request.app, log_recalled))
+        memories = "\n\n".join(
+            p for p in (memory.index_prompt(remembered), memory.recall_prompt(recalled)) if p
+        )
     system = system_prompt(
         req,
         ws,
@@ -327,15 +340,26 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
             found = state.providers.resolve(general) if general else None
             if found and not routing.is_coder(general):
                 mem_provider, mem_model = found
-        changes = await memory.extract(
-            request.app,
-            provider=mem_provider,
-            model=mem_model,
-            user_message=req.message,
-            assistant_reply=replies[-1],
-            conversation_id=conv_id,
-            earlier=earlier[-memory.EARLIER_TURNS :],
-        )
+        if use_brain:
+            changes = await brain.extract(
+                state.http,
+                provider=mem_provider,
+                model=mem_model,
+                user_message=req.message,
+                assistant_reply=replies[-1],
+                conversation=conv,
+                earlier=earlier[-memory.EARLIER_TURNS :],
+            )
+        else:
+            changes = await memory.extract(
+                request.app,
+                provider=mem_provider,
+                model=mem_model,
+                user_message=req.message,
+                assistant_reply=replies[-1],
+                conversation_id=conv_id,
+                earlier=earlier[-memory.EARLIER_TURNS :],
+            )
         for change in changes:
             db.log_memory(conv_id, change["action"], change["text"], change.get("id"))
             await run.emit({"type": "memory", **change})

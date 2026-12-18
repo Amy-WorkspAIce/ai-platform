@@ -610,6 +610,7 @@ export type MemoryState = {
   auto: boolean;
   embedding_model: string | null;
   categories: string[];
+  brain?: { total: number; kinds: Record<string, number>; moved: { moved: number; moved_at: number } | null };
 };
 
 export type Conversation = {
@@ -721,7 +722,7 @@ export type ProviderInfo = {
 };
 export type ProviderTest = { ok: boolean; error?: string; models?: number; sample?: string[] };
 
-export type MemoryAction = "remembered" | "updated" | "removed" | "failed" | "recalled";
+export type MemoryAction = "remembered" | "updated" | "removed" | "failed" | "recalled" | "proposed" | "linked";
 
 /** What memory did in one chat (``exists``: the fact is still remembered). */
 export type MemoryLogEntry = {
