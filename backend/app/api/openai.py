@@ -10,9 +10,10 @@ import time
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from app import catalog
+from app import catalog, memory
 from app.security import require_api_key
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_api_key)])
@@ -54,6 +55,40 @@ async def list_models(request: Request) -> dict:
             }
         )
     return {"object": "list", "data": data}
+
+
+class EmbeddingsIn(BaseModel):
+    model: str = Field(default="auto", max_length=200)
+    input: str | list[str] = Field(max_length=256)
+
+
+@router.post("/embeddings")
+async def embeddings(request: Request, body: EmbeddingsIn) -> dict:
+    """OpenAI-style embeddings from the installed Ollama embedding model. ``model`` is "auto"
+    (the one memory uses) or an installed embedding model's tag. 404 when none is installed,
+    so callers can fall back to word search."""
+    texts = [body.input] if isinstance(body.input, str) else body.input
+    if not texts or any(len(t) > 32000 for t in texts):
+        raise HTTPException(400, "Give 1 to 256 texts of up to 32,000 characters.")
+    model = await memory.embedding_model(request.app)
+    if (
+        body.model not in ("auto", "", model)
+        and body.model.split(":")[0] != (model or "").split(":")[0]
+    ):
+        raise HTTPException(404, f"{body.model} isn't an installed embedding model here.")
+    if model is None:
+        raise HTTPException(404, "No embedding model is installed (try nomic-embed-text).")
+    vectors = await memory.embed(request.app, texts, model)
+    if vectors is None:
+        raise HTTPException(502, "The embedding model didn't answer.")
+    return {
+        "object": "list",
+        "model": model,
+        "data": [
+            {"object": "embedding", "index": i, "embedding": v} for i, v in enumerate(vectors)
+        ],
+        "usage": {"prompt_tokens": 0, "total_tokens": 0},
+    }
 
 
 @router.post("/chat/completions")

@@ -246,6 +246,9 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         conv = db.get_conversation(req.conversation_id)
         if conv is None:
             raise HTTPException(404, "Conversation not found")
+        for key in ("brain_question", "brain_answered"):
+            if (conv.get("settings") or {}).get(key):
+                settings[key] = conv["settings"][key]
         db.update_conversation(conv["id"], model=req.model, settings=settings)
         summary, summary_upto = conv.get("summary"), conv.get("summary_upto")
         history, history_ids = history_with_ids(conv["messages"], summary_upto)
@@ -292,6 +295,11 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         if found and found.get("total"):
             toolset.add(brain.recall_tool(log_brain))
         memories = brain.prompt(found) or ""
+        offered = (found or {}).get("question")
+        if offered and not settings.get("brain_question"):
+            settings["brain_question"] = {"id": offered["id"], "text": offered["text"]}
+            db.update_conversation(conv_id, settings=settings)
+            memories = "\n\n".join(p for p in (memories, brain.question_prompt(offered)) if p)
     else:
         remembered = db.list_memories() if memory_on else []
         recalled = await memory.recall(request.app, req.message) if remembered else []
@@ -387,7 +395,11 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
                 assistant_reply=replies[-1],
                 conversation=conv,
                 earlier=earlier[-memory.EARLIER_TURNS :],
+                question=None if settings.get("brain_answered") else settings.get("brain_question"),
             )
+            if any(c.get("action") == "answered" for c in changes):
+                settings["brain_answered"] = True
+                db.update_conversation(conv_id, settings=settings)
         else:
             changes = await memory.extract(
                 request.app,

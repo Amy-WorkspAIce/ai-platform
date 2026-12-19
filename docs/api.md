@@ -16,6 +16,7 @@ All endpoints except `/health` require `Authorization: Bearer <api key>`.
 |---|---|---|
 | GET | `/v1/models` | Models from every reachable provider, as `provider/model` IDs. |
 | POST | `/v1/chat/completions` | Standard OpenAI chat request. Supports `stream: true` (SSE). The request is forwarded to the provider unchanged, except that `model` is rewritten to the upstream name. |
+| POST | `/v1/embeddings` | Standard OpenAI embeddings request (`input`: a string or a list). `model: "auto"` uses the installed embedding model (e.g. `nomic-embed-text` in Ollama). 404 when no embedding model is installed. Brain uses it for search by meaning. |
 
 | POST | `/v1/images/generations` | OpenAI-style image request: `model` (`image/<tag>`), `prompt`, `n`, `size`. Extensions: `negative_prompt`, `steps`, `guidance`, `seed`. Returns `b64_json` images; they are also saved to the gallery. |
 | POST | `/v1/videos/generations` | `{"model": "image/<repo>", "prompt", "negative_prompt"?, "width"?, "height"?, "frames"?, "fps"?, "steps"?, "seed"?}` → `202 {"id"}`. Runs in the background; poll `/api/videos/jobs`. |

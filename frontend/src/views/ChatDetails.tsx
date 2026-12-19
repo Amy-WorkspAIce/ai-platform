@@ -25,6 +25,7 @@ type Props = {
 
 const LEARNED: Record<string, string> = {
   remembered: "Remembered",
+  answered: "Answered",
   updated: "Updated",
   removed: "Forgot",
   proposed: "Waiting for you in Brain",

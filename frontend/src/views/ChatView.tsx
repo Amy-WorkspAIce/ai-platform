@@ -400,7 +400,7 @@ export function ChatView({
         setBusy(false);
         break;
       case "memory": {
-        const verb = { remembered: "Remembered", updated: "Updated memory", removed: "Forgot", failed: "Couldn't update memory", recalled: "Recalled", proposed: "Waiting for you in Brain", linked: "Connected" }[e.action];
+        const verb = { remembered: "Remembered", updated: "Updated memory", removed: "Forgot", failed: "Couldn't update memory", recalled: "Recalled", proposed: "Waiting for you in Brain", linked: "Connected", answered: "Answered Brain's question" }[e.action];
         setItems((prev) => [...prev, { kind: "notice", text: `${verb}: ${e.text}`, memory: true }]);
         loadDetails();
         break;

@@ -766,7 +766,7 @@ export type ProviderInfo = {
 };
 export type ProviderTest = { ok: boolean; error?: string; models?: number; sample?: string[] };
 
-export type MemoryAction = "remembered" | "updated" | "removed" | "failed" | "recalled" | "proposed" | "linked";
+export type MemoryAction = "remembered" | "updated" | "removed" | "failed" | "recalled" | "proposed" | "linked" | "answered";
 
 /** What memory did in one chat (``exists``: the fact is still remembered). */
 export type MemoryLogEntry = {

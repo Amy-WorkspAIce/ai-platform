@@ -74,6 +74,17 @@ Reply with only JSON in this shape (empty lists when nothing changes):
   "forget": ["id", ...]}}"""
 
 
+QUESTION_PROMPT = """Your Brain has a question for this person: "{text}" If it fits naturally \
+at the end of your answer, you may ask it, once, in your own words. If it doesn't fit, don't \
+ask; never ask it instead of helping."""
+
+ANSWER_PROMPT = """
+
+Earlier in this chat you may have asked the person: "{text}" (question id {id}). If the person \
+answered it, add {{"answered": [{{"id": "{id}", "answer": "<their answer, in a sentence>"}}]}} \
+to the JSON; otherwise leave "answered" out."""
+
+
 class BrainMemory:
     def __init__(self, url: str | None, key: str | None, http, accounts=None):
         self.url = (url or "").rstrip("/")
@@ -143,6 +154,9 @@ class BrainMemory:
                 parts.append(BACKGROUND_NOTE)
         return "\n\n".join(parts)
 
+    def question_prompt(self, question: dict) -> str:
+        return QUESTION_PROMPT.format(text=str(question.get("text") or "")[:300])
+
     def recall_tool(self, on_recall) -> Tool:
         async def run(args: dict) -> str:
             found = await self.recall(str(args.get("query") or ""), limit=15)
@@ -180,8 +194,10 @@ class BrainMemory:
         assistant_reply: str,
         conversation: dict,
         earlier: list[str] | None = None,
+        question: dict | None = None,
     ) -> list[dict]:
-        """Learn from one exchange into Brain. Returns the changes for the chat to show."""
+        """Learn from one exchange into Brain. Returns the changes for the chat to show.
+        ``question`` is a Brain question offered in this chat, which the person may answer."""
         known_found = await self.recall(user_message, limit=KNOWN_LIMIT)
         known = [e for e in (known_found or {}).get("entries") or [] if e.get("whose") == "yours"]
         known_text = (
@@ -197,7 +213,12 @@ class BrainMemory:
             "messages": [
                 {
                     "role": "system",
-                    "content": LEARN_PROMPT.format(known=known_text, kinds=", ".join(KINDS)),
+                    "content": LEARN_PROMPT.format(known=known_text, kinds=", ".join(KINDS))
+                    + (
+                        ANSWER_PROMPT.format(id=question["id"], text=question["text"][:300])
+                        if question
+                        else ""
+                    ),
                 },
                 {"role": "user", "content": exchange},
             ],
@@ -227,6 +248,14 @@ class BrainMemory:
             ][:20],
             "links": [x for x in data.get("links") or [] if isinstance(x, dict)][:20],
             "forget": [x for x in data.get("forget") or [] if x in known_ids][:20],
+            "answered": [
+                x
+                for x in data.get("answered") or []
+                if question
+                and isinstance(x, dict)
+                and x.get("id") == question["id"]
+                and str(x.get("answer") or "").strip()
+            ][:1],
         }
         if not any(found.values()):
             return []
@@ -259,6 +288,8 @@ def clean(found: dict) -> dict:
                    "type": str(x.get("type") or "related")[:30]}
                   for x in found["links"] if x.get("from") and x.get("to")],
         "forget": [str(x) for x in found["forget"]],
+        **({"answered": [{"id": str(x["id"]), "answer": str(x["answer"]).strip()[:2000]}
+                         for x in found["answered"]]} if found.get("answered") else {}),
     }  # fmt: skip
 
 

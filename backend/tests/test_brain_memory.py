@@ -36,6 +36,7 @@ class FakeBrain:
         self.learned: list[dict] = []
         self.imported: list[dict] = []
         self.recalls: list[str] = []
+        self.question: dict | None = None
 
     def handle(self, body: dict, path: str) -> httpx.Response:
         if path == "/api/recall":
@@ -43,8 +44,10 @@ class FakeBrain:
             words = body["query"].lower()
             hits = [e for e in self.entries if not words or e["title"].split()[0].lower() in words]
             return httpx.Response(
-                200, json={"entries": hits, "total": 12, "kinds": {"project": 4, "person": 8}}
-            )
+                200,
+                json={"entries": hits, "total": 12, "kinds": {"project": 4, "person": 8},
+                      "question": self.question},
+            )  # fmt: skip
         if path == "/api/learn":
             self.learned.append(body)
             changes = [
@@ -58,6 +61,10 @@ class FakeBrain:
                 {"action": "updated", "text": u["details"], "id": u["id"]}
                 for u in body.get("update", [])
             ]
+            changes += [
+                {"action": "answered", "text": "Which city?", "id": a["id"]}
+                for a in body.get("answered", [])
+            ]
             return httpx.Response(200, json={"changes": changes})
         if path == "/api/import/memories":
             self.imported.extend(body["memories"])
@@ -70,6 +77,7 @@ class World:
         self.brain = FakeBrain()
         self.extraction = extraction
         self.chat_requests: list[dict] = []
+        self.learn_prompts: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else {}
@@ -79,6 +87,7 @@ class World:
         if not body.get("stream"):
             system = body["messages"][0]["content"]
             assert system.startswith("You keep this person's Brain"), system[:60]
+            self.learn_prompts.append(system)
             return httpx.Response(
                 200, json={"choices": [{"message": {"content": json.dumps(self.extraction)}}]}
             )
@@ -142,6 +151,30 @@ def test_chat_recalls_from_brain_and_learns_into_it(client):
 
     chat(client, world, "Thanks", conversation_id=conv)
     assert len(world.brain.imported) == 1
+
+
+def test_brain_question_is_offered_once_and_its_answer_learned(client):
+    world = World({"add": [], "update": [], "forget": [], "links": []})
+    world.brain.question = {"id": "q1", "text": "Which city is the website relaunch for?",
+                            "topic": "website"}  # fmt: skip
+    events = chat(client, world, "How is the website relaunch going?")
+    system = world.chat_requests[0]["messages"][0]["content"]
+    assert "Which city is the website relaunch for?" in system and "at most" not in system
+    assert "question id q1" in world.learn_prompts[0]
+    assert not world.brain.learned
+    conv = next(e for e in events if e.get("conversation_id"))["conversation_id"]
+
+    world.extraction = {"add": [], "update": [], "forget": [], "links": [],
+                        "answered": [{"id": "q1", "answer": "Lisbon"}, {"id": "q9", "answer": "x"}]}  # fmt: skip
+    events = chat(client, world, "It's for Lisbon, by the way. Website relaunch.", conv)
+    assert "Which city" not in world.chat_requests[1]["messages"][0]["content"]
+    assert world.brain.learned[-1]["answered"] == [{"id": "q1", "answer": "Lisbon"}]
+    assert ("answered", "Which city?") in [(e["action"], e["text"]) for e in events
+                                           if e["type"] == "memory"]  # fmt: skip
+
+    chat(client, world, "Website relaunch: anything else?", conv)
+    assert "question id q1" not in world.learn_prompts[-1]
+    assert "Which city" not in world.chat_requests[2]["messages"][0]["content"]
 
 
 def test_background_knowledge_is_marked(client):

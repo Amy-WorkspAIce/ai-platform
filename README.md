@@ -87,6 +87,9 @@ call, and it can act on those apps through their APIs.
   she learned goes into the person's own brain. Each person's old Memory facts are moved into
   their brain once (the old table is kept as a backup). The Memory page then shows the latest
   Brain entries. Without Brain, Memory works as before.
+- **Brain's questions in chat** (v0.27): when Brain has an open question that fits what you're
+  talking about, Amy may ask it once at the end of a reply. If you answer, the answer goes to
+  Brain and the question is closed.
 - **Long chats just work**: old tool output is trimmed and the oldest messages are summarized
   automatically when a conversation outgrows the model's context window.
 - **Web access**: the model can search the web through a built-in, private SearXNG
@@ -198,7 +201,8 @@ print(reply.choices[0].message.content)
 - [x] Personas and plugin hooks
 - [ ] Customization: themes
 - [ ] Connectors: use other Amy-WorkspAIce apps (and any MCP server) as tools
-- [ ] Embeddings API, RAG
+- [x] Embeddings API (`/v1/embeddings`, v0.27)
+- [ ] RAG
 
 ## Contributing
 
