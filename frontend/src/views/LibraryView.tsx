@@ -1,3 +1,4 @@
+import { confirmDialog } from "../dialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, type GalleryAudio, type GalleryImage, type GalleryVideo, type VideoJob } from "../api";
 import { useBlobUrls } from "../blobs";
@@ -40,7 +41,7 @@ export function LibraryView({ api, onNewChat }: { api: Api; onNewChat: () => voi
   const vurls = useBlobUrls(videoUrl, videoIds);
 
   async function remove(kind: Tab, id: string) {
-    if (!confirm("Delete this from your library?")) return;
+    if (!(await confirmDialog({ title: "Delete this from your library?", ok: "Delete", danger: true }))) return;
     try {
       if (kind === "images") await api.deleteImage(id);
       else if (kind === "videos") await api.deleteVideo(id);

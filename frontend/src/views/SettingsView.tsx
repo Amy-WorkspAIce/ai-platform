@@ -1,3 +1,4 @@
+import { confirmDialog } from "../dialog";
 import { ConnectedApps } from "./ConnectedApps";
 import { PluginHooks } from "./PluginHooks";
 import { ApiKeys, Providers } from "./AccessSettings";
@@ -177,7 +178,7 @@ function HuggingFace({
   }
 
   async function remove() {
-    if (!confirm("Remove the Hugging Face token? Gated models you've installed keep working.")) return;
+    if (!(await confirmDialog({ title: "Remove the Hugging Face token?", text: "Gated models you've installed keep working.", ok: "Remove", danger: true }))) return;
     setBusy(true);
     try {
       onChange(await api.clearHfToken());

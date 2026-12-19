@@ -12,8 +12,13 @@ import { SettingsView } from "./views/SettingsView";
 import { VoicesView } from "./views/VoicesView";
 import { RulesView } from "./views/RulesView";
 import { PersonasView } from "./views/PersonasView";
+import { parseRoute, showRoute } from "./route";
+import { DialogHost } from "./dialog";
 
 export type View = "chat" | "library" | "memory" | "personas" | "models" | "voices" | "rules" | "settings";
+
+const MEMBER_VIEWS: View[] = ["chat", "library", "memory", "personas"];
+const ADMIN_VIEWS: View[] = [...MEMBER_VIEWS, "models", "voices", "rules", "settings"];
 
 export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
@@ -23,15 +28,28 @@ export function App({ signInError = "" }: { signInError?: string }) {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [error, setError] = useState(signInError);
   const [me, setMe] = useState<{ username: string; admin: boolean } | null>(null);
-  const [view, setView] = useState<View>("chat");
-  const [rulesScope, setRulesScope] = useState("global");
+  const [start] = useState(() => parseRoute(window.location.pathname));
+  const [view, setView] = useState<View>(start.view);
+  const [rulesScope, setRulesScope] = useState(start.scope);
   const [chat, setChat] = useState<{ key: number; id: string | null; folderId: string | null }>({
     key: 0,
-    id: null,
+    id: start.chatId,
     folderId: null,
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [version, setVersion] = useState("");
+
+  useEffect(() => {
+    showRoute(start, true);
+    const onPop = () => {
+      const r = parseRoute(window.location.pathname);
+      setView(r.view);
+      setRulesScope(r.scope);
+      if (r.view === "chat") setChat((c) => (c.id === r.chatId ? c : { key: c.key + 1, id: r.chatId, folderId: null }));
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [start]);
 
   useEffect(() => {
     fetch("/health")
@@ -64,9 +82,14 @@ export function App({ signInError = "" }: { signInError?: string }) {
       .catch(() => undefined);
   }, [key, api]);
   const admin = !me || me.admin;
-  const views: View[] = admin
-    ? ["chat", "library", "memory", "personas", "models", "voices", "rules", "settings"]
-    : ["chat", "library", "memory", "personas"];
+  const views: View[] = admin ? ADMIN_VIEWS : MEMBER_VIEWS;
+
+  useEffect(() => {
+    if (me && !me.admin && !MEMBER_VIEWS.includes(view)) {
+      setView("chat");
+      showRoute({ view: "chat", chatId: null, scope: "global" }, true);
+    }
+  }, [me, view]);
 
   const refreshModels = useCallback(async () => {
     try {
@@ -109,14 +132,19 @@ export function App({ signInError = "" }: { signInError?: string }) {
   const go = (v: View) => {
     setView(v);
     setMenuOpen(false);
+    showRoute({ view: v, chatId: v === "chat" ? chat.id : null, scope: rulesScope });
   };
   const openRules = (scope: string) => {
     setRulesScope(scope);
-    go("rules");
+    setView("rules");
+    setMenuOpen(false);
+    showRoute({ view: "rules", chatId: null, scope });
   };
   const openChat = (id: string | null, folderId: string | null = null) => {
     setChat((c) => ({ key: c.key + 1, id, folderId }));
-    go("chat");
+    setView("chat");
+    setMenuOpen(false);
+    showRoute({ view: "chat", chatId: id, scope: "global" });
   };
 
   const byCapability = (cap: ModelInfo["capability"]) =>
@@ -165,6 +193,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
         )}
       </aside>
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
+      <DialogHost />
       <div className="main">
         <button className="menu-toggle" aria-label="Menu" onClick={() => setMenuOpen((o) => !o)}>
           <Icon name="menu" size={20} />
@@ -187,6 +216,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
             ttsModel={byCapability("speech")?.length ? "auto" : undefined}
             onSaved={(id) => {
               setChat((c) => ({ ...c, id }));
+              showRoute({ view: "chat", chatId: id, scope: "global" }, true);
               void refreshConversations();
             }}
             onOpenChat={(id) => {

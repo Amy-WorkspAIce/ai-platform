@@ -1,3 +1,4 @@
+import { confirmDialog } from "../dialog";
 import { useEffect, useState } from "react";
 import type { Api, Connector, GitHubStatus } from "../api";
 
@@ -82,12 +83,13 @@ export function ConnectedApps({ api }: { api: Api }) {
                   <button
                     className="link small danger"
                     disabled={!!busy}
-                    onClick={() =>
-                      confirm(
-                        c.source === "hub"
-                          ? `Remove ${c.name}? The hub adds it back when it next updates the app; turning it off lasts.`
-                          : `Remove ${c.name}?`,
-                      ) &&
+                    onClick={async () =>
+                      (await confirmDialog({
+                        title: `Remove ${c.name}?`,
+                        text: c.source === "hub" ? "The hub adds it back when it next updates the app; turning it off lasts." : undefined,
+                        ok: "Remove",
+                        danger: true,
+                      })) &&
                       run(c.id, async () => {
                         await api.deleteConnector(c.id);
                         setList((prev) => (prev ?? []).filter((x) => x.id !== c.id));
@@ -189,7 +191,14 @@ function GitHubApp({ api }: { api: Api }) {
               <button
                 className="link small danger"
                 disabled={busy}
-                onClick={() => confirm("Remove the GitHub token? Chat loses GitHub, and agent mode can't push or clone private repos.") && void act(api.clearGithubToken)}
+                onClick={async () =>
+                  (await confirmDialog({
+                    title: "Remove the GitHub token?",
+                    text: "Chat loses GitHub, and agent mode can't push or clone private repos.",
+                    ok: "Remove",
+                    danger: true,
+                  })) && void act(api.clearGithubToken)
+                }
               >
                 Remove
               </button>

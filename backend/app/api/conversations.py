@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.db import Database
@@ -25,6 +25,8 @@ class ConversationUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     model: str | None = None
     folder_id: str | None = None
+    pinned: bool | None = None
+    archived: bool | None = None
 
 
 class MessageCreate(BaseModel):
@@ -36,8 +38,17 @@ class MessageCreate(BaseModel):
 
 
 @router.get("")
-def list_conversations(db: Database = Depends(get_db)) -> list[dict]:
-    return db.list_conversations()
+def list_conversations(archived: bool = False, db: Database = Depends(get_db)) -> list[dict]:
+    """Your chats, pinned first; ``?archived=true`` lists the archived ones."""
+    return db.list_conversations(archived=archived)
+
+
+@router.get("/search")
+def search_conversations(
+    q: str = Query(min_length=1, max_length=200), db: Database = Depends(get_db)
+) -> list[dict]:
+    """Chats whose title or messages contain every word, each with a ``match`` snippet."""
+    return db.search_conversations(q)
 
 
 @router.post("", status_code=201)
@@ -70,6 +81,8 @@ def update_conversation(
 ) -> dict:
     if body.folder_id and body.folder_id not in {f["id"] for f in db.list_folders()}:
         raise HTTPException(404, "Folder not found")
+    if not db.mark_conversation(conv_id, pinned=body.pinned, archived=body.archived):
+        raise HTTPException(404, "Conversation not found")
     conv = db.update_conversation(
         conv_id, title=body.title, model=body.model, folder_id=body.folder_id
     )
@@ -128,6 +141,7 @@ class FolderCreate(BaseModel):
 
 class FolderUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
+    instructions: str | None = Field(default=None, max_length=8000)
     collapsed: bool | None = None
     position: int | None = None
 
@@ -145,7 +159,11 @@ def create_folder(body: FolderCreate, db: Database = Depends(get_db)) -> dict:
 @folders.patch("/{folder_id}")
 def update_folder(folder_id: str, body: FolderUpdate, db: Database = Depends(get_db)) -> dict:
     folder = db.update_folder(
-        folder_id, name=body.name, collapsed=body.collapsed, position=body.position
+        folder_id,
+        name=body.name,
+        collapsed=body.collapsed,
+        position=body.position,
+        instructions=body.instructions,
     )
     if folder is None:
         raise HTTPException(404, "Folder not found")

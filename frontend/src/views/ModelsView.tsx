@@ -1,3 +1,4 @@
+import { confirmDialog } from "../dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Api,
@@ -132,7 +133,7 @@ export function ModelsView({ api, onModelsChanged, onUseModel, onOpenSettings }:
   }
 
   async function remove(tag: string) {
-    if (!confirm(`Delete ${tag}? You can download it again later.`)) return;
+    if (!(await confirmDialog({ title: `Delete ${tag}?`, text: "You can download it again later.", ok: "Delete", danger: true }))) return;
     try {
       await api.deleteModel(tag);
       await changed();
@@ -504,8 +505,9 @@ function Action({ row: r, install, remove, use, pulls, onOpenSettings }: { row: 
       <button
         className={risky ? "secondary risky" : "secondary"}
         title={!r.disk_ok ? "Not enough free disk space" : undefined}
-        onClick={() => {
-          if (risky && !confirm(`${r.tag} probably won't run well on this machine${r.disk_ok ? "" : " and may not fit on disk"}. Download anyway?`)) return;
+        onClick={async () => {
+          const warning = `It probably won't run well on this machine${r.disk_ok ? "" : " and may not fit on disk"}.`;
+          if (risky && !(await confirmDialog({ title: `Download ${r.tag} anyway?`, text: warning, ok: "Download" }))) return;
           install(r);
         }}
       >

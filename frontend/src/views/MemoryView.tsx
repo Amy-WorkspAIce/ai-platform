@@ -1,3 +1,4 @@
+import { confirmDialog } from "../dialog";
 import { useCallback, useEffect, useState } from "react";
 import { Api, type Fact, type MemoryState } from "../api";
 import { ago } from "../modelTable";
@@ -213,8 +214,14 @@ export function MemoryView({ api, onOpenChat }: Props) {
       {state.facts.length > 0 && !state.brain && (
         <button
           className="link danger forget-all"
-          onClick={() => {
-            if (confirm(`Forget all ${state.facts.length} facts? This can't be undone.`)) void act(() => api.forgetEverything());
+          onClick={async () => {
+            const sure = await confirmDialog({
+              title: `Forget all ${state.facts.length} facts?`,
+              text: "This can't be undone.",
+              ok: "Forget everything",
+              danger: true,
+            });
+            if (sure) void act(() => api.forgetEverything());
           }}
         >
           Forget everything

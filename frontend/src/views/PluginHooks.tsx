@@ -1,3 +1,4 @@
+import { confirmDialog } from "../dialog";
 import { useEffect, useState } from "react";
 import type { Api, Hook, HookFields } from "../api";
 
@@ -82,7 +83,8 @@ export function PluginHooks({ api }: { api: Api }) {
                   </button>
                   <button
                     className="link small danger"
-                    onClick={() =>
+                    onClick={async () =>
+                      (await confirmDialog({ title: `Remove ${h.name}?`, text: "Its secret goes with it.", ok: "Remove", danger: true })) &&
                       api
                         .deleteHook(h.id)
                         .then(() => setHooks((prev) => (prev ?? []).filter((x) => x.id !== h.id)))

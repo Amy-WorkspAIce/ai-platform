@@ -182,6 +182,9 @@ MIGRATIONS = [
     ("images", "owner", "TEXT NOT NULL DEFAULT ''"),
     ("videos", "owner", "TEXT NOT NULL DEFAULT ''"),
     ("audio", "owner", "TEXT NOT NULL DEFAULT ''"),
+    ("conversations", "pinned", "INTEGER NOT NULL DEFAULT 0"),
+    ("conversations", "archived_at", "REAL"),
+    ("folders", "instructions", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -234,13 +237,66 @@ class Database:
             row = db.execute(f"SELECT owner FROM {table} WHERE id = ?", (item_id,)).fetchone()  # noqa: S608
         return row is not None and (key or row["owner"] == owner)
 
-    def list_conversations(self, limit: int = 200) -> list[dict]:
+    def list_conversations(self, limit: int = 200, archived: bool = False) -> list[dict]:
+        """Your chats, pinned ones first; ``archived`` lists the archived ones instead."""
+        where = "archived_at IS NOT NULL" if archived else "archived_at IS NULL"
         with self.connect() as db:
             rows = db.execute(
-                "SELECT * FROM conversations WHERE owner = ? ORDER BY updated_at DESC LIMIT ?",
+                f"SELECT * FROM conversations WHERE owner = ? AND {where} "  # noqa: S608
+                "ORDER BY pinned DESC, updated_at DESC LIMIT ?",
                 (self.me(), limit),
             ).fetchall()
         return [_conv(r) for r in rows]
+
+    def mark_conversation(
+        self, conv_id: str, pinned: bool | None = None, archived: bool | None = None
+    ) -> bool:
+        """Pin or archive a chat without moving it up the list (updated_at stays)."""
+        fields: dict = {}
+        if pinned is not None:
+            fields["pinned"] = int(pinned)
+        if archived is not None:
+            fields["archived_at"] = time.time() if archived else None
+            if archived:
+                fields["pinned"] = 0
+        if not fields:
+            return self.get_conversation(conv_id) is not None
+        sets = ", ".join(f"{k} = :{k}" for k in fields)
+        with self.connect() as db:
+            return (
+                db.execute(
+                    f"UPDATE conversations SET {sets} WHERE id = :id AND owner = :owner",  # noqa: S608
+                    fields | {"id": conv_id, "owner": self.me()},
+                ).rowcount
+                > 0
+            )
+
+    def search_conversations(self, query: str, limit: int = 50) -> list[dict]:
+        """Your chats whose title or messages contain every word of ``query``, newest first,
+        each with a short ``match`` snippet from the best message (archived ones included)."""
+        words = [w for w in query.lower().split() if w][:8]
+        if not words:
+            return []
+        like = [f"%{w.replace('%', '').replace('_', '')}%" for w in words]
+        title_hit = " AND ".join("LOWER(c.title) LIKE ?" for _ in like)
+        msg_hit = " AND ".join("LOWER(m.content) LIKE ?" for _ in like)
+        with self.connect() as db:
+            rows = db.execute(
+                f"SELECT c.* FROM conversations c WHERE c.owner = ? AND (({title_hit}) OR "  # noqa: S608
+                f"EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND "
+                f"m.role IN ('user', 'assistant') AND {msg_hit})) "
+                "ORDER BY c.updated_at DESC LIMIT ?",
+                (self.me(), *like, *like, limit),
+            ).fetchall()
+            found = []
+            for r in rows:
+                msg = db.execute(
+                    f"SELECT content FROM messages m WHERE conversation_id = ? AND "  # noqa: S608
+                    f"role IN ('user', 'assistant') AND {msg_hit} ORDER BY created_at DESC LIMIT 1",
+                    (r["id"], *like),
+                ).fetchone()
+                found.append(_conv(r) | {"match": _snippet(msg["content"], words) if msg else None})
+        return found
 
     def create_conversation(
         self, title: str, model: str | None, settings: dict | None = None
@@ -596,7 +652,7 @@ class Database:
         allowed = {
             k: v
             for k, v in fields.items()
-            if k in ("name", "position", "collapsed") and v is not None
+            if k in ("name", "position", "collapsed", "instructions") and v is not None
         }
         if "collapsed" in allowed:
             allowed["collapsed"] = int(bool(allowed["collapsed"]))
@@ -969,7 +1025,17 @@ def _rule(row) -> dict:
 def _conv(row: sqlite3.Row) -> dict:
     d = dict(row)
     d["settings"] = json.loads(d.get("settings") or "{}")
+    d["pinned"] = bool(d.get("pinned"))
     return d
+
+
+def _snippet(text: str, words: list[str], width: int = 120) -> str:
+    """About ``width`` characters of ``text`` around the first of ``words`` it contains."""
+    flat = " ".join(text.split())
+    at = min((i for w in words if (i := flat.lower().find(w)) >= 0), default=0)
+    start = max(0, at - width // 3)
+    cut = flat[start : start + width]
+    return ("…" if start else "") + cut + ("…" if start + width < len(flat) else "")
 
 
 def _msg(row: sqlite3.Row) -> dict:

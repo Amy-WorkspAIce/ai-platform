@@ -92,6 +92,11 @@ export class Api {
   whoAmI = () => this.request<{ accounts: boolean; me: { username: string; admin: boolean } | null }>("/api/system");
   signOut = () => this.raw("/api/auth/sign-out", { method: "POST" }).catch(() => undefined);
   conversations = () => this.request<Conversation[]>("/api/conversations");
+  archivedConversations = () => this.request<Conversation[]>("/api/conversations?archived=true");
+  searchConversations = (q: string) =>
+    this.request<Conversation[]>(`/api/conversations/search?q=${encodeURIComponent(q)}`);
+  markConversation = (id: string, mark: { pinned?: boolean; archived?: boolean }) =>
+    this.request<Conversation>(`/api/conversations/${id}`, { method: "PATCH", body: JSON.stringify(mark) });
   conversation = (id: string) => this.request<ConversationDetail>(`/api/conversations/${id}`);
   /** Remove a user message (counted from 0 among the chat's user messages) and everything after it. */
   rewindChat = (id: string, userIndex: number) =>
@@ -119,7 +124,7 @@ export class Api {
   folders = () => this.request<Folder[]>("/api/folders");
   createFolder = (name: string) =>
     this.request<Folder>("/api/folders", { method: "POST", body: JSON.stringify({ name }) });
-  updateFolder = (id: string, patch: Partial<Pick<Folder, "name" | "collapsed" | "position">>) =>
+  updateFolder = (id: string, patch: Partial<Pick<Folder, "name" | "collapsed" | "position" | "instructions">>) =>
     this.request<Folder>(`/api/folders/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
   deleteFolder = (id: string) => this.request<void>(`/api/folders/${id}`, { method: "DELETE" });
 
@@ -604,7 +609,14 @@ export type RuleListing = {
 
 export type ChatSettings = { mode?: "chat" | "agent"; web?: boolean; workspace?: string | null; persona?: string | null };
 
-export type Folder = { id: string; name: string; position: number; collapsed: boolean; created_at: number };
+export type Folder = {
+  id: string;
+  name: string;
+  position: number;
+  collapsed: boolean;
+  created_at: number;
+  instructions?: string;
+};
 
 export type Fact = {
   id: string;
@@ -633,6 +645,9 @@ export type Conversation = {
   settings: ChatSettings;
   created_at: number;
   updated_at: number;
+  pinned?: boolean;
+  archived_at?: number | null;
+  match?: string | null;
 };
 
 export type StoredMessage = {

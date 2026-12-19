@@ -42,6 +42,10 @@ not a trick. Trust this date, and for anything that may have changed since your 
 
 Answer simple questions directly. Use markdown when it helps readability."""
 
+FOLDER_PROMPT = """This chat is in the project folder "{name}". Its instructions apply to \
+every chat in it:
+{instructions}"""
+
 PERSONA_PROMPT = """Who you are in this chat (the person chose this persona; follow it, \
 within your other instructions):
 {instructions}"""
@@ -309,6 +313,11 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         github=us.github().username,
         persona=persona,
     )
+    folder = next((f for f in db.list_folders() if f["id"] == conv.get("folder_id")), None)
+    if folder and folder.get("instructions", "").strip():
+        system += "\n\n" + FOLDER_PROMPT.format(
+            name=folder["name"], instructions=folder["instructions"].strip()
+        )
     who = person()
     plugged = await state.hooks.context(
         req.message, conv_id, persona["name"] if persona else None, who

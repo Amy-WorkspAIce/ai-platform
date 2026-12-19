@@ -27,3 +27,12 @@ def test_hashed_assets_are_immutable(tmp_path):
         assert r.status_code == 200
         assert "immutable" in r.headers["cache-control"]
         assert c.get("/assets/missing.js").status_code == 404
+
+
+def test_every_page_url_serves_the_app_but_unknown_api_paths_dont(tmp_path):
+    with make_client(tmp_path) as c:
+        for path in ("/chat", "/chat/abc123", "/settings", "/rules/folder%3Ax", "/library"):
+            assert c.get(path).text == "<html>app</html>"
+        for path in ("/api/nope", "/v1/nope"):
+            r = c.get(path)
+            assert r.status_code == 404 and "<html>" not in r.text

@@ -43,8 +43,9 @@ Planned: `/v1/embeddings`, `/v1/completions`, tool calling with connector tools.
 | POST | `/api/models/pull` | `{"model": "qwen3:8b"}`, starts a background download (202). Accepts any Ollama tag or `hf.co/user/repo:quant`; for Hugging Face diffusers/whisper repos add `"engine": "image"` or `"audio"` (the download plan is worked out from the repo). |
 | GET | `/api/models/pulls` | Progress of active and recent downloads (`status`, `completed`, `total`, `done`, `error`). |
 | DELETE | `/api/models/{model}` | Deletes an installed model. |
-| GET/POST | `/api/conversations` | List (most recent first) or create (`{"title", "model", "folder_id"?}`) saved chats. |
-| GET/PATCH/DELETE | `/api/conversations/{id}` | Fetch with messages; PATCH `{"title"?, "folder_id"?}` renames or moves (`"folder_id": ""` removes it from its folder); delete. |
+| GET/POST | `/api/conversations` | List (pinned first, then most recent; archived chats left out, `?archived=true` lists only those) or create (`{"title", "model", "folder_id"?}`) saved chats. Each has `pinned` and `archived_at`. |
+| GET | `/api/conversations/search?q=` | Your chats whose title or messages contain every word (archived ones too), newest first, each with `match`: a short snippet from the best message. |
+| GET/PATCH/DELETE | `/api/conversations/{id}` | Fetch with messages; PATCH `{"title"?, "folder_id"?, "pinned"?, "archived"?}` renames, moves (`"folder_id": ""` removes it from its folder), pins or archives (pinning and archiving keep its place in time); delete. |
 | POST | `/api/conversations/{id}/rewind` | `{"user_index": n}`: remove the chat's n-th user message (from 0) and everything after it; returns `{message}` (its text) so it can be sent again (**Resend**). |
 | POST | `/api/conversations/{id}/fork` | `{"user_index": n}`: a new chat with this one up to the end of that message's turn (replies and tool steps included), same folder, model and settings (**New chat from here**). |
 | GET | `/api/conversations/{id}/details` | The chat's Details panel: `memories` (what memory did in it, oldest first: `{id, action, text, memory_id, created_at, exists}`, `action` one of `remembered`, `updated`, `removed`, `failed`, `recalled`; `exists` is false once the fact is forgotten) and `subagents` (other models it handed work to: `{id, kind, model, task, status, result, started_at, finished_at}`, `kind` one of `ask`, `image`, `video`, `speech`; `status` one of `running`, `done`, `failed`, `stopped`). Agent chat streams the same rows live as `subagent` events. |
@@ -54,7 +55,7 @@ Planned: `/v1/embeddings`, `/v1/completions`, tool calling with connector tools.
 | PUT/DELETE | `/api/connectors/{id}` | Add or change a connector: `{"name"?, "url"?, "api_key"?, "enabled"?, "source"?: "user"|"hub"}` (`id`: lowercase letters, digits, dashes; a new one needs `url`, the MCP endpoint; `"api_key": ""` removes the key). The hub registers each app it installs that serves MCP. Chat offers the tools of enabled connectors as `<id>_<tool>`. |
 | POST | `/api/connectors/{id}/test` | Ask the app for its tools now. |
 | GET/POST | `/api/folders` | List chat folders or create one (`{"name"}`). |
-| PATCH/DELETE | `/api/folders/{id}` | `{"name"?, "collapsed"?, "position"?}`; deleting a folder keeps its chats (they become unfiled). |
+| PATCH/DELETE | `/api/folders/{id}` | `{"name"?, "collapsed"?, "position"?, "instructions"?}` (`instructions`: text every chat in the folder follows, added to its system prompt); deleting a folder keeps its chats (they become unfiled). |
 | GET | `/api/memory?q=` | Remembered facts plus `enabled`, `auto`, `embedding_model`, `categories`. With `q`, ranked by relevance (by meaning when an embedding model is installed). |
 | POST | `/api/memory` | Add a fact: `{"text", "category"?}`. Text that looks like a secret is rejected. |
 | PATCH/DELETE | `/api/memory/{id}` | Edit (`{"text"?, "category"?}`) or forget one fact. |

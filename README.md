@@ -53,6 +53,10 @@ call, and it can act on those apps through their APIs.
   models that fit on your GPU, and manage what's installed on the **Installed** tab. Each
   model lists its known **limits**: content it refuses (or has no filter for), what its
   license forbids, and known weak spots.
+- **Chat list (v0.26).** Search every chat by title and message, pin chats to the top,
+  archive instead of deleting, and give a folder **instructions** that every chat in it follows
+  (a project folder). Every page has its own address (`/chat/<id>`, `/settings`, `/models`…),
+  so refresh, back and links work, and confirmations are in-app dialogs, not browser pop-ups.
 - **ChatGPT-style chat** with saved conversations in collapsible folders (drag and drop),
   streaming, markdown, dictation (the mic button, with Whisper installed; browsers allow the
   microphone only over HTTPS or on localhost, so the container also serves HTTPS on port 8443)
