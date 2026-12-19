@@ -702,30 +702,6 @@ html.is-dragging * { scroll-snap-type: none !important; }
 .persona-delete { margin-left: auto; }
 .persona-select { max-width: 12rem; }
 
-.app-dialog {
-  border: 1px solid var(--border, var(--night-300));
-  border-radius: 12px;
-  padding: 0;
-  width: min(420px, calc(100vw - 32px));
-  background: var(--surface, var(--night-100));
-  color: inherit;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
-}
-.app-dialog::backdrop { background: rgb(0 0 0 / 0.5); }
-.app-dialog form { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
-.app-dialog h2 { margin: 0; font-size: 1.1rem; }
-.app-dialog p { margin: 0; }
-.app-dialog label { display: flex; flex-direction: column; gap: 4px; }
-.app-dialog input, .app-dialog textarea { width: 100%; box-sizing: border-box; }
-.app-dialog:has(textarea) { width: min(560px, calc(100vw - 32px)); }
-.app-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-button.danger-button { background: var(--danger, var(--error)); color: #fff; border-color: transparent; }
-button.danger-button:hover:not(:disabled) { filter: brightness(1.1); }
-@media (max-width: 480px) {
-  .app-dialog { margin: auto auto 16px; }
-  .app-dialog-buttons button { flex: 1; min-height: 44px; }
-}
-
 .history-search { display: flex; align-items: center; gap: 0.4rem; margin: 0 0.2rem 0.5rem; padding: 0 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--muted); }
 .history-search input { flex: 1; min-width: 0; border: none; background: none; padding: 0.4rem 0; font-size: 0.85rem; outline: none; }
 .search-hit { display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; width: 100%; background: none; border: none; border-radius: var(--radius-sm); padding: 0.45rem 0.6rem; text-align: left; }

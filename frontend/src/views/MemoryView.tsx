@@ -1,4 +1,4 @@
-import { confirmDialog } from "../dialog";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 import { useCallback, useEffect, useState } from "react";
 import { Api, type Fact, type MemoryState } from "../api";
 import { ago } from "../modelTable";

@@ -1,7 +1,7 @@
-import { confirmDialog, promptDialog } from "./dialog";
+import { confirmDialog, promptDialog } from "@amy-workspaice/suite/dialog";
 import { useEffect, useState } from "react";
 import type { Api, Conversation, Folder } from "./api";
-import { useDrag } from "./drag";
+import { useDrag } from "@amy-workspaice/suite/drag";
 import { Icon } from "./icons";
 
 type Props = {

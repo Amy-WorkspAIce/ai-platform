@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, getApiKey, setApiKey, type Conversation, type Folder, type ModelInfo } from "./api";
-import { useSuiteTheme } from "./suite/theme";
+import { useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { ChatList } from "./ChatList";
 import { Icon } from "./icons";
 import { loadModelTable } from "./modelTable";
@@ -13,7 +13,7 @@ import { VoicesView } from "./views/VoicesView";
 import { RulesView } from "./views/RulesView";
 import { PersonasView } from "./views/PersonasView";
 import { parseRoute, showRoute } from "./route";
-import { DialogHost } from "./dialog";
+import { DialogHost } from "@amy-workspaice/suite/dialog";
 
 export type View = "chat" | "library" | "memory" | "personas" | "models" | "voices" | "rules" | "settings";
 

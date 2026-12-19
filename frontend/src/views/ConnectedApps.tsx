@@ -1,4 +1,4 @@
-import { confirmDialog } from "../dialog";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 import { useEffect, useState } from "react";
 import type { Api, Connector, GitHubStatus } from "../api";
 

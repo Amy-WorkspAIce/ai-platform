@@ -1,4 +1,4 @@
-import { confirmDialog } from "../dialog";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, type GalleryAudio, type GalleryImage, type GalleryVideo, type VideoJob } from "../api";
 import { useBlobUrls } from "../blobs";

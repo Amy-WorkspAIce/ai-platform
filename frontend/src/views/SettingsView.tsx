@@ -1,10 +1,10 @@
-import { confirmDialog } from "../dialog";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 import { ConnectedApps } from "./ConnectedApps";
 import { PluginHooks } from "./PluginHooks";
 import { ApiKeys, Providers } from "./AccessSettings";
 import { useEffect, useState } from "react";
 import { Api, getPref, setPref, type AppSettings } from "../api";
-import { SuiteThemeNote, useSuiteTheme } from "../suite/theme";
+import { SuiteThemeNote, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { MIC_PREF, SPEAKER_PREF, canChooseSpeaker, useAudioDevices, useDevicePref } from "../devices";
 import { canRecord } from "../recorder";
 

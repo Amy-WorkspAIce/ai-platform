@@ -1,7 +1,7 @@
 {
   "name": "amy-ai-platform-ui",
   "private": true,
-  "version": "0.28.0",
+  "version": "0.28.1",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@amy-workspaice/suite": "https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.12.1.tar.gz",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
