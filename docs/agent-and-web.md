@@ -14,7 +14,7 @@ delegate to it:
 | Tool | What it does |
 |---|---|
 | `generate_image` | Writes a detailed prompt and creates an image (shown inline, saved to the Library). |
-| `edit_image` | Changes an existing image ("make it nighttime"). Uses true editing on models that accept an input image (FLUX.2 klein); otherwise regenerates with an adjusted prompt and the same seed. Works on images you attach too. |
+| `edit_image` | Changes an existing image ("make it nighttime"). Editing models (FLUX.2 klein) edit it directly. Other models that have an image-to-image mode (SD 1.5, SDXL, SD3, FLUX.1, Qwen-Image, Z-Image) start from the picture and redraw part of it; `strength` (0.2-0.9, default 0.6) sets how much may change. Only models with neither regenerate it with an adjusted prompt and the same seed. Works on images you attach too (not with regenerate-only models). |
 | `generate_video` | Starts a background video job; a progress card in the chat turns into the clip. |
 | `speak` | Text-to-speech (saved to the Library). |
 

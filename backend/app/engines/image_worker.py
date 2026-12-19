@@ -208,6 +208,37 @@ def _call_args(pipe, body: dict, cfg: dict, seed: int) -> dict:
     return {k: v for k, v in call.items() if k in params}
 
 
+def _img2img_family(name: str) -> str | None:
+    """The diffusers family whose image-to-image pipeline can reuse this text-to-image one."""
+    try:
+        from diffusers.pipelines.auto_pipeline import (
+            AUTO_IMAGE2IMAGE_PIPELINES_MAPPING,
+            AUTO_TEXT2IMAGE_PIPELINES_MAPPING,
+        )
+    except ImportError:
+        return None
+    for family, cls in AUTO_TEXT2IMAGE_PIPELINES_MAPPING.items():
+        if cls.__name__ == name and family in AUTO_IMAGE2IMAGE_PIPELINES_MAPPING:
+            return family
+    return None
+
+
+_img2img = None
+
+
+def _img2img_pipe(pipe):
+    """An image-to-image pipeline sharing the loaded one's weights (no extra memory)."""
+    global _img2img
+    if _img2img is not None and _img2img[0] is pipe:
+        return _img2img[1]
+    from diffusers import AutoPipelineForImage2Image
+
+    other = AutoPipelineForImage2Image.from_pipe(pipe)
+    other.set_progress_bar_config(disable=True)
+    _img2img = (pipe, other)
+    return other
+
+
 def _seed(body: dict) -> int:
     seed = body.get("seed")
     return int(seed) if seed is not None else random.randint(0, 2**31 - 1)  # noqa: S311
@@ -227,11 +258,20 @@ def generate(body: dict) -> common.Response:
             if "num_images_per_prompt" in params:
                 call["num_images_per_prompt"] = body.get("n", 1)
             used_image = False
-            if body.get("init_image") and "image" in params:
+            if body.get("init_image"):
                 from PIL import Image
 
-                call["image"] = Image.open(body["init_image"]).convert("RGB")
-                used_image = True
+                init = Image.open(body["init_image"]).convert("RGB")
+                if "image" not in params and _img2img_family(type(pipe).__name__):
+                    pipe = _img2img_pipe(pipe)
+                    params = inspect.signature(pipe.__call__).parameters
+                    call = {k: v for k, v in call.items() if k in params}
+                    if "strength" in params:
+                        call["strength"] = float(body.get("strength") or 0.6)
+                    init = init.resize((body["width"], body["height"]))
+                if "image" in params:
+                    call["image"] = init
+                    used_image = True
             _progress["phase"] = "generating"
             images = pipe(**call).images
         finally:
@@ -308,7 +348,8 @@ def supports_image(body: dict) -> common.Response:
     name = json.loads((Path(body["model_dir"]) / "model_index.json").read_text())["_class_name"]
     cls = getattr(diffusers, name, None)
     ok = bool(cls) and "image" in inspect.signature(cls.__call__).parameters
-    return common.json_response({"supports_image": ok, "pipeline": name})
+    img2img = not ok and _img2img_family(name) is not None
+    return common.json_response({"supports_image": ok, "img2img": img2img, "pipeline": name})
 
 
 def park(_body: dict) -> common.Response:

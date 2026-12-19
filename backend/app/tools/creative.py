@@ -79,7 +79,8 @@ def creative_tools(app) -> list[Tool]:
         params = record.get("params") or {}
         width, height = params.get("width"), params.get("height")
         try:
-            if await studio.supports_editing(app, model["id"]):
+            mode = await studio.editing_mode(app, model["id"])
+            if mode == "native":
                 r = await studio.create_image(
                     app,
                     model["id"],
@@ -90,6 +91,27 @@ def creative_tools(app) -> list[Tool]:
                     source="chat",
                 )
                 how = f"Edited image {image_id} with {model['name']}"
+            elif mode == "img2img":
+                strength = min(max(float(args.get("strength") or 0.6), 0.2), 0.95)
+                prompt = (
+                    instruction
+                    if record["model"] == "upload"
+                    else f"{record['prompt']}. {instruction}"
+                )
+                r = await studio.create_image(
+                    app,
+                    model["id"],
+                    prompt,
+                    width=width,
+                    height=height,
+                    init_image_id=image_id,
+                    strength=strength,
+                    source="chat",
+                )
+                how = (
+                    f"Edited image {image_id} with {model['name']}, starting from the picture "
+                    f"(strength {strength:.2f}: the layout is kept, details are redrawn)"
+                )
             elif record["model"] == "upload":
                 raise ToolError(
                     f"{model['name']} can't edit existing images. An image model that supports editing "
@@ -189,7 +211,18 @@ def creative_tools(app) -> list[Tool]:
                 "edit_image",
                 "Change an existing image (one you created, or one the user attached), e.g. 'make it "
                 "nighttime', 'add a red hat'. Pass the image id and a short instruction.",
-                _obj(["image_id", "instruction"], image_id=STR, instruction=STR, model=STR),
+                _obj(
+                    ["image_id", "instruction"],
+                    image_id=STR,
+                    instruction=STR,
+                    model=STR,
+                    strength={
+                        "type": "number",
+                        "description": "How much may change, 0.2 (a small "
+                        "touch-up) to 0.9 (a big change); default 0.6. Only some models use "
+                        "it.",
+                    },
+                ),
                 edit_image,
                 summary_arg="instruction",
             ),

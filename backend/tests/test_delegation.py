@@ -28,10 +28,11 @@ def install(app, engine: str, tag: str, variant: dict | None = None):
 
 
 class FakeEngines:
-    def __init__(self, supports_image=True):
+    def __init__(self, supports_image=True, img2img=False):
         self.calls = []
         self.engines = []
         self.supports_image = supports_image
+        self.img2img = img2img
 
     async def __call__(self, engine, path, payload, timeout=0):
         self.calls.append((path, payload))
@@ -42,11 +43,14 @@ class FakeEngines:
                 json={
                     "images": [PNG],
                     "seed": 11,
-                    "edited": bool(payload.get("init_image")) and self.supports_image,
+                    "edited": bool(payload.get("init_image"))
+                    and (self.supports_image or self.img2img),
                 },
             )
         if path == "/supports_image":
-            return httpx.Response(200, json={"supports_image": self.supports_image})
+            return httpx.Response(
+                200, json={"supports_image": self.supports_image, "img2img": self.img2img}
+            )
         if path == "/park":
             return httpx.Response(200, json={"parked": False})
         if path == "/speak":
@@ -365,3 +369,28 @@ def test_media_tools_log_the_model_they_hand_work_to(tmp_path, monkeypatch):
     )
     web = Tool("web_search", "", {}, draw)
     assert subagents.track_media(app, web, tracker) is web
+
+
+def test_edit_starts_from_the_picture_when_the_model_can_img2img(client):
+    client.fake.supports_image = False
+    client.fake.img2img = True
+    install(client.app, "image", "sdxl-base-1.0")
+    events, _ = chat(
+        client, [tool_call("generate_image", {"prompt": "a cabin"}), [{"content": "ok"}]]
+    )
+    image_id = next(e for e in events if e["type"] == "tool_result")["attachments"][0]["id"]
+    events, _ = chat(
+        client,
+        [
+            tool_call(
+                "edit_image",
+                {"image_id": image_id, "instruction": "make the sky darker", "strength": 0.4},
+            ),
+            [{"content": "ok"}],
+        ],
+    )
+    edit = [p for path, p in client.fake.calls if path == "/generate"][-1]
+    assert edit["init_image"].endswith(f"{image_id}.png") and edit["strength"] == 0.4
+    assert edit["prompt"] == "a cabin. make the sky darker"
+    out = next(e for e in events if e["type"] == "tool_result")["output"]
+    assert "starting from the picture" in out and "strength 0.40" in out

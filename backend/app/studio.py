@@ -77,15 +77,24 @@ async def park_media(app) -> None:
         log.info("Couldn't park image pipeline: %s", exc)
 
 
-async def supports_editing(app, model: str) -> bool:
+async def editing_mode(app, model: str) -> str | None:
+    """How a model can change an existing image: "native" (an editing model, e.g. FLUX.2
+    [klein]), "img2img" (starts from the image and redraws it partly, e.g. SDXL), or None."""
     model_dir, _ = resolve(app, model, "image", "image")
     try:
         resp = await app.state.engines.call(
             "image", "/supports_image", {"model_dir": str(model_dir)}, timeout=120
         )
-        return bool(resp.json().get("supports_image"))
+        found = resp.json()
     except EngineError:
-        return False
+        return None
+    if found.get("supports_image"):
+        return "native"
+    return "img2img" if found.get("img2img") else None
+
+
+async def supports_editing(app, model: str) -> bool:
+    return await editing_mode(app, model) is not None
 
 
 async def create_image(
@@ -101,6 +110,7 @@ async def create_image(
     guidance: float | None = None,
     seed: int | None = None,
     init_image_id: str | None = None,
+    strength: float | None = None,
     source: str = "api",
 ) -> dict:
     """Generate (or, with ``init_image_id`` on a model that supports it, edit) images."""
@@ -125,6 +135,7 @@ async def create_image(
         "guidance": guidance,
         "seed": seed,
         "init_image": str(init_path) if init_path else None,
+        "strength": strength,
     }
     try:
         result = (await app.state.engines.call("image", "/generate", payload)).json()
