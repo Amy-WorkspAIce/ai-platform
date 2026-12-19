@@ -129,6 +129,18 @@ export class Api {
   testConnector = (id: string) => this.request<Connector>(`/api/connectors/${id}/test`, { method: "POST" });
   deleteConnector = (id: string) => this.request<void>(`/api/connectors/${id}`, { method: "DELETE" });
 
+  personas = () => this.request<Persona[]>("/api/personas");
+  addPersona = (p: PersonaFields) => this.request<Persona>("/api/personas", { method: "POST", body: JSON.stringify(p) });
+  updatePersona = (id: string, p: Partial<PersonaFields>) =>
+    this.request<Persona>(`/api/personas/${id}`, { method: "PATCH", body: JSON.stringify(p) });
+  deletePersona = (id: string) => this.request<void>(`/api/personas/${id}`, { method: "DELETE" });
+  hooks = () => this.request<{ hooks: Hook[]; events: Record<string, string> }>("/api/hooks");
+  addHook = (h: HookFields) => this.request<Hook>("/api/hooks", { method: "POST", body: JSON.stringify(h) });
+  updateHook = (id: string, h: Partial<HookFields> & { enabled?: boolean; new_secret?: boolean }) =>
+    this.request<Hook>(`/api/hooks/${id}`, { method: "PATCH", body: JSON.stringify(h) });
+  deleteHook = (id: string) => this.request<void>(`/api/hooks/${id}`, { method: "DELETE" });
+  testHook = (id: string) =>
+    this.request<{ ok: boolean; status: number | null; error: string | null }>(`/api/hooks/${id}/test`, { method: "POST" });
   rules = (scope: string) => this.request<RuleListing>(`/api/rules?scope=${encodeURIComponent(scope)}`);
   addRule = (rule: Pick<Rule, "name" | "text" | "scope" | "applies">) =>
     this.request<Rule>("/api/rules", { method: "POST", body: JSON.stringify(rule) });
@@ -590,7 +602,7 @@ export type RuleListing = {
   project: { name: string; text: string }[];
 };
 
-export type ChatSettings = { mode?: "chat" | "agent"; web?: boolean; workspace?: string | null };
+export type ChatSettings = { mode?: "chat" | "agent"; web?: boolean; workspace?: string | null; persona?: string | null };
 
 export type Folder = { id: string; name: string; position: number; collapsed: boolean; created_at: number };
 
@@ -661,7 +673,24 @@ export type AgentRequest = {
   workspace?: string | null;
   auto_approve: boolean;
   folder_id?: string | null;
+  persona_id?: string | null;
 };
+
+export type Persona = {
+  id: string;
+  name: string;
+  emoji: string;
+  instructions: string;
+  model: string | null;
+  voice: string | null;
+  memory: boolean;
+  apps: boolean;
+  web: boolean;
+  shared: boolean;
+  mine: boolean;
+};
+
+export type PersonaFields = Omit<Persona, "id" | "mine">;
 
 export type AgentEvent =
   | { type: "start"; run_id: string; conversation_id: string }
@@ -916,4 +945,14 @@ export type ModelVoices = {
   accepts: ("clone" | "design")[];
   needs_text: boolean;
   custom: CustomVoice[];
+};
+
+export type HookFields = { name: string; url: string; kind: "events" | "context"; events: string[]; everyone: boolean };
+export type Hook = HookFields & {
+  id: string;
+  secret: string;
+  enabled: boolean;
+  last_at: number | null;
+  last_status: number | null;
+  last_error: string | null;
 };

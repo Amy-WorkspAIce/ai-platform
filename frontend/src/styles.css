@@ -687,3 +687,17 @@ html.is-dragging * { scroll-snap-type: none !important; }
   border-top: 1px solid var(--line, rgba(127, 127, 127, 0.2));
   font-size: 13px;
 }
+
+.persona-list { display: flex; flex-direction: column; gap: 0.75rem; margin-top: 1rem; }
+.persona-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.persona-emoji { font-size: 1.25rem; width: 1.75rem; text-align: center; }
+.persona-edit { margin-left: auto; }
+.persona-text { white-space: pre-wrap; margin: 0.5rem 0 0; }
+.persona-form { display: flex; flex-direction: column; gap: 0.75rem; margin-top: 1rem; }
+.persona-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
+.persona-row > input:not(.persona-emoji-input), .persona-row > .field { flex: 1; min-width: 180px; }
+.persona-row .field { display: flex; flex-direction: column; gap: 0.25rem; }
+.persona-emoji-input { width: 3.5rem; text-align: center; }
+.persona-switches { display: flex; flex-wrap: wrap; gap: 1rem; }
+.persona-delete { margin-left: auto; }
+.persona-select { max-width: 12rem; }

@@ -23,6 +23,12 @@ call, and it can act on those apps through their APIs.
   memory and the connected apps); admins also manage models, settings, keys, voices, rules
   and agent mode. When Amy uses Tasks, Docs, Sheets or Slides for you, she does it as you, so
   she only sees and changes what you can. Chats from before accounts belong to the owner.
+- **Personas (v0.25).** Save assistants with their own name, instructions, model, voice and
+  which tools they use ("Editor: blunt, no fluff, uses the writing model"), then pick one per
+  chat. Everyone keeps their own; admins can share one with everyone.
+- **Plugin hooks (v0.25).** Let other services hear about replies, memory changes and new
+  media (signed webhooks), or add what they know before Amy answers (context hooks), without
+  forking. See [Writing a plugin](docs/plugins.md).
 - **One conversation does everything.** Ask in chat and Amy delegates: "generate a photo of
   a cabin in the snow" → an image appears; "make it nighttime" → it edits that image;
   "turn it into a short video" → a clip renders in the background; "read that aloud" → audio.
@@ -160,6 +166,7 @@ print(reply.choices[0].message.content)
 - [API](docs/api.md)
 - [Agent mode and web access](docs/agent-and-web.md)
 - [Connectors: how other apps plug in](docs/connectors.md)
+- [Writing a plugin: connectors, event hooks, context hooks](docs/plugins.md)
 - [Development](docs/development.md)
 
 ## Roadmap
@@ -184,7 +191,8 @@ print(reply.choices[0].message.content)
 - [ ] Sandbox container for agent commands
 - [ ] Provider management in the UI
 - [ ] Multiple API keys and users
-- [ ] Customization: personas/system prompts, themes, plugins
+- [x] Personas and plugin hooks
+- [ ] Customization: themes
 - [ ] Connectors: use other Amy-WorkspAIce apps (and any MCP server) as tools
 - [ ] Embeddings API, RAG
 

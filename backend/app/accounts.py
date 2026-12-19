@@ -34,6 +34,7 @@ MEMBER_ROUTES = [
     ("DELETE", "/api/memory"),
     ("PATCH", "/api/memory/*"),
     ("DELETE", "/api/memory/*"),
+    ("*", "/api/personas*"),
     ("POST", "/api/agent/chat"),
     ("POST", "/api/agent/runs/*/approve"),
     ("GET", "/api/images*"),

@@ -11,8 +11,9 @@ import { ModelsView } from "./views/ModelsView";
 import { SettingsView } from "./views/SettingsView";
 import { VoicesView } from "./views/VoicesView";
 import { RulesView } from "./views/RulesView";
+import { PersonasView } from "./views/PersonasView";
 
-export type View = "chat" | "library" | "memory" | "models" | "voices" | "rules" | "settings";
+export type View = "chat" | "library" | "memory" | "personas" | "models" | "voices" | "rules" | "settings";
 
 export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
@@ -64,8 +65,8 @@ export function App({ signInError = "" }: { signInError?: string }) {
   }, [key, api]);
   const admin = !me || me.admin;
   const views: View[] = admin
-    ? ["chat", "library", "memory", "models", "voices", "rules", "settings"]
-    : ["chat", "library", "memory"];
+    ? ["chat", "library", "memory", "personas", "models", "voices", "rules", "settings"]
+    : ["chat", "library", "memory", "personas"];
 
   const refreshModels = useCallback(async () => {
     try {
@@ -200,6 +201,14 @@ export function App({ signInError = "" }: { signInError?: string }) {
         {view === "rules" && <RulesView key={rulesScope} api={api} folders={folders} initialScope={rulesScope} />}
         {view === "library" && <LibraryView api={api} onNewChat={() => openChat(null)} />}
         {view === "memory" && <MemoryView api={api} onOpenChat={(id) => openChat(id)} />}
+        {view === "personas" && (
+          <PersonasView
+            api={api}
+            admin={admin}
+            models={byCapability("chat")}
+            ttsModel={byCapability("speech")?.length ? "auto" : undefined}
+          />
+        )}
         {view === "settings" && <SettingsView api={api} onChanged={() => void refreshModels()} onSignOut={logout} onOpenVoices={() => go("voices")} />}
         {view === "voices" && <VoicesView api={api} onBrowseModels={() => go("models")} />}
         {view === "models" && (

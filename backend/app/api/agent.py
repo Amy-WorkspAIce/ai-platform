@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from app import connectors, context, github_app, memory, routing
 from app import rules as rulesets
-from app.accounts import admins_only, is_member
+from app.accounts import admins_only, is_member, person
 from app.agent import ModelError, history_with_ids, run_agent
 from app.db import Database
 from app.security import require_api_key
@@ -41,6 +41,10 @@ not a trick. Trust this date, and for anything that may have changed since your 
 (news, prices, software versions, weather, schedules), rely on your tools when you have them.
 
 Answer simple questions directly. Use markdown when it helps readability."""
+
+PERSONA_PROMPT = """Who you are in this chat (the person chose this persona; follow it, \
+within your other instructions):
+{instructions}"""
 
 WEB_PROMPT = """You have web access in this chat:
 - web_search searches the web and includes excerpts from the top pages.
@@ -101,6 +105,7 @@ class AgentChatRequest(BaseModel):
     workspace: str | None = None
     auto_approve: bool = False
     folder_id: str | None = None
+    persona_id: str | None = Field(default=None, max_length=40)
 
 
 class ApprovalRequest(BaseModel):
@@ -148,8 +153,13 @@ def system_prompt(
     rules: str | None = None,
     apps: str | None = None,
     github: str | None = None,
+    persona: dict | None = None,
 ) -> str:
     parts = [BASE_PROMPT.format(today=f"{date.today():%A, %B %d, %Y}")]
+    if persona:
+        parts[0] = parts[0].replace("You are Amy,", f"You are {persona['name']},", 1)
+        if persona["instructions"].strip():
+            parts.append(PERSONA_PROMPT.format(instructions=persona["instructions"].strip()))
     if req.mode == "agent" and ws is not None:
         listing = ws.list_files(".", depth=1)
         if len(listing) > 2000:
@@ -180,9 +190,18 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     if is_member():
         req.auto_approve = False
     db: Database = state.db
+    prior = db.get_conversation(req.conversation_id) if req.conversation_id else None
+    persona_id = req.persona_id
+    if persona_id is None:
+        persona_id = ((prior or {}).get("settings") or {}).get("persona")
+    persona = db.get_persona(persona_id) if persona_id else None
+    if req.persona_id and persona is None:
+        raise HTTPException(404, "No such persona")
+    if persona and persona["model"] and req.model == routing.AUTO:
+        if state.providers.resolve(persona["model"]) is not None:
+            req.model = persona["model"]
     model, purpose = req.model, None
     if req.model == routing.AUTO:
-        prior = db.get_conversation(req.conversation_id) if req.conversation_id else None
         was_coding = (((prior or {}).get("settings") or {}).get("purpose")) == "coding"
         coding = req.mode == "agent" or was_coding or routing.looks_like_code(req.message)
         purpose = "coding" if coding else "chat"
@@ -204,6 +223,7 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         for tool in workspace_tools(ws, state.settings.agent_command_timeout):
             toolset.add(tool)
     web = state.user_settings.web_access and req.web is not False
+    web = web and (persona is None or persona["web"])
     if web:
         for tool in web_tools(state.settings, state.http):
             toolset.add(tool)
@@ -212,9 +232,10 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     for tool in media_tools:
         toolset.add(track_media(request.app, tool, tracker))
 
-    apps = await state.connectors.for_chat()
+    apps = await state.connectors.for_chat() if persona is None or persona["apps"] else []
 
-    settings = {"mode": req.mode, "web": web, "workspace": req.workspace, "purpose": purpose}
+    settings = {"mode": req.mode, "web": web, "workspace": req.workspace, "purpose": purpose,
+                "persona": persona["id"] if persona else None}  # fmt: skip
     summary: str | None = None
     summary_upto: str | None = None
     if req.conversation_id:
@@ -250,7 +271,8 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         if len(others) > 1:
             toolset.add(rulesets.ask_models_tool(request.app, others, tracker))
     brain = state.brain_memory
-    use_brain = us.memory_enabled and brain.on
+    memory_on = us.memory_enabled and (persona is None or persona["memory"])
+    use_brain = memory_on and brain.on
 
     def log_recalled(facts: list[dict]) -> None:
         for fact in facts:
@@ -267,7 +289,7 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
             toolset.add(brain.recall_tool(log_brain))
         memories = brain.prompt(found) or ""
     else:
-        remembered = db.list_memories() if us.memory_enabled else []
+        remembered = db.list_memories() if memory_on else []
         recalled = await memory.recall(request.app, req.message) if remembered else []
         log_recalled(recalled)
         if remembered:
@@ -281,11 +303,18 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         web,
         creative_prompt(media_tools),
         memories or None,
-        memory_on=us.memory_enabled and us.memory_auto,
+        memory_on=memory_on and us.memory_auto,
         rules=rulesets.prompt(rules, project),
         apps=connectors.prompt(apps),
         github=us.github().username,
+        persona=persona,
     )
+    who = person()
+    plugged = await state.hooks.context(
+        req.message, conv_id, persona["name"] if persona else None, who
+    )
+    if plugged:
+        system += "\n\n" + plugged
     earlier = [m["content"] for m in history if m.get("role") == "user" and m.get("content")]
 
     fixed = context.estimate_tokens(system) + context.estimate_tokens(toolset.schemas())
@@ -332,7 +361,7 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
 
     async def learn() -> None:
         """Update long-term memory from this exchange (after the answer is shown)."""
-        if not (us.memory_enabled and us.memory_auto and replies):
+        if not (memory_on and us.memory_auto and replies):
             return
         mem_provider, mem_model = provider, upstream
         if routing.is_coder(model):
@@ -363,6 +392,10 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         for change in changes:
             db.log_memory(conv_id, change["action"], change["text"], change.get("id"))
             await run.emit({"type": "memory", **change})
+        if changes:
+            state.hooks.emit(
+                "memory.changed", {"conversation_id": conv_id, "changes": changes}, who
+            )
 
     async def work() -> None:
         try:
@@ -390,6 +423,11 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
                 - context.estimate_tokens(toolset.schemas()),
             )
             await run.emit({"type": "answer_done"})
+            if replies:
+                name = persona["name"] if persona else None
+                data = {"conversation_id": conv_id, "message": req.message, "reply": replies[-1],
+                        "model": model, "persona": name}  # fmt: skip
+                state.hooks.emit("chat.replied", data, who)
             task = asyncio.create_task(learn())
             _learning.add(task)
             task.add_done_callback(_learning.discard)

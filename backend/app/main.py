@@ -21,10 +21,12 @@ from app.api import (
     agent,
     connectors,
     conversations,
+    hooks,
     media,
     memory,
     models,
     openai,
+    personas,
     rules,
     system,
 )
@@ -37,6 +39,7 @@ from app.config import Settings, get_settings
 from app.connectors import Connectors
 from app.db import Database
 from app.engines import EngineManager
+from app.hooks import Hooks
 from app.jobs import JobRegistry
 from app.ollama_admin import OllamaAdmin
 from app.providers import ProviderRegistry
@@ -99,6 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.brain_memory = BrainMemory(
         settings.brain_url, settings.brain_key, lambda: app.state.http, app.state.accounts
     )
+    app.state.hooks = Hooks(app.state.db, lambda: app.state.http)
     app.state.approval_rules = ApprovalRules(app.state.db)
     app.state.connectors = Connectors(app.state)
     app.state.engines = EngineManager(
@@ -132,6 +136,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(memory.router)
     app.include_router(agent.router)
     app.include_router(rules.router)
+    app.include_router(personas.router)
+    app.include_router(hooks.router)
     app.include_router(connectors.router)
     app.include_router(access.keys)
     app.include_router(access.providers)

@@ -104,6 +104,18 @@
       "write": false
     },
     {
+      "id": "personas:read",
+      "label": "Read personas",
+      "description": "Saved personas",
+      "write": false
+    },
+    {
+      "id": "hooks:read",
+      "label": "Read plugin hooks",
+      "description": "Plugin hooks and how they last went",
+      "write": false
+    },
+    {
       "id": "media:read",
       "label": "Read media",
       "description": "Pictures, videos, audio and voices made here",
@@ -149,6 +161,18 @@
       "id": "rules:write",
       "label": "Change rules",
       "description": "Add, change and remove rules",
+      "write": true
+    },
+    {
+      "id": "personas:write",
+      "label": "Change personas",
+      "description": "Add, change and remove personas",
+      "write": true
+    },
+    {
+      "id": "hooks:write",
+      "label": "Manage plugin hooks",
+      "description": "Add, change, test and remove plugin hooks",
       "write": true
     },
     {

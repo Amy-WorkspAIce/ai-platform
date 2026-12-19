@@ -14,6 +14,7 @@ import {
   type ReplyStats,
   type StoredMessage,
   type WorkspaceInfo,
+  type Persona,
 } from "../api";
 import { AttachmentView, ImageView } from "../media";
 import { routeAudio } from "../devices";
@@ -210,6 +211,8 @@ export function ChatView({
   canUseAgent = true,
 }: Props) {
   const [model, setModel] = useState("");
+  const [persona, setPersona] = useState("");
+  const [personas, setPersonas] = useState<Persona[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -271,6 +274,15 @@ export function ChatView({
   useEffect(loadDetails, [api, conversationId]);
 
   useEffect(() => {
+    api
+      .personas()
+      .then(setPersonas)
+      .catch(() => setPersonas([]));
+  }, [api]);
+
+  const personaInfo = personas.find((p) => p.id === persona);
+
+  useEffect(() => {
     if (!conversationId || conversationId === created.current) return;
     let cancelled = false;
     api
@@ -281,6 +293,7 @@ export function ChatView({
         if (c.model) setModel(c.model);
         if (c.settings?.mode && (canUseAgent || c.settings.mode === "chat")) setMode(c.settings.mode);
         if (c.settings?.workspace) setWorkspace(c.settings.workspace);
+        setPersona(c.settings?.persona ?? "");
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => !cancelled && setLoading(false));
@@ -424,6 +437,7 @@ export function ChatView({
         workspace: mode === "agent" ? workspace || null : null,
         auto_approve: autoApprove,
         folder_id: convId.current ? undefined : folderId,
+        persona_id: persona,
       },
       onEvent,
       abort.current?.signal,
@@ -675,6 +689,17 @@ export function ChatView({
             ))}
           </select>
         )}
+        {personas.length > 0 && (
+          <select className="model-select persona-select" aria-label="Persona" value={persona} onChange={(e) => setPersona(e.target.value)}>
+            <option value="">Amy</option>
+            {personas.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.emoji ? `${p.emoji} ` : ""}
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
         {!detailsOpen && (
           <button
             type="button"
@@ -746,6 +771,7 @@ export function ChatView({
                   reasoning={item.reasoning}
                   stats={item.stats}
                   ttsModel={ttsModel}
+                  voice={personaInfo?.voice ?? undefined}
                   streaming={busy && i === lastIndex}
                   endsTurn={!(busy && turnOf[i] === turnIndex) && endsTurn(items, i)}
                   onShowThinking={() => showDetails("thinking", turnOf[i])}
@@ -827,6 +853,7 @@ function AssistantMessage({
   reasoning,
   stats,
   ttsModel,
+  voice,
   streaming,
   endsTurn,
   onShowThinking,
@@ -835,6 +862,7 @@ function AssistantMessage({
   content: string;
   reasoning: string;
   ttsModel?: string;
+  voice?: string;
   streaming: boolean;
   /** Nothing (no tool use, no reply) came after it in its turn, and the turn is over. */
   endsTurn: boolean;
@@ -870,7 +898,7 @@ function AssistantMessage({
       )}
       {answer && !streaming && (ttsModel || stats) && (
         <div className="msg-actions">
-          {ttsModel && <SpeakButton api={api} model={ttsModel} text={speakable(answer)} />}
+          {ttsModel && <SpeakButton api={api} model={ttsModel} text={speakable(answer)} voice={voice} />}
           {stats && <ReplyDetails stats={stats} />}
         </div>
       )}
@@ -1153,7 +1181,7 @@ function WorkspacePicker({
   );
 }
 
-function SpeakButton({ api, model, text }: { api: Api; model: string; text: string }) {
+function SpeakButton({ api, model, text, voice }: { api: Api; model: string; text: string; voice?: string }) {
   const [state, setState] = useState<"idle" | "loading" | "playing">("idle");
   const [error, setError] = useState("");
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -1169,7 +1197,7 @@ function SpeakButton({ api, model, text }: { api: Api; model: string; text: stri
     setState("loading");
     setError("");
     try {
-      const url = URL.createObjectURL(await api.speak(model, text));
+      const url = URL.createObjectURL(await api.speak(model, text, voice));
       const a = new Audio(url);
       routeAudio(a);
       a.onended = () => {

@@ -1,4 +1,5 @@
 import { ConnectedApps } from "./ConnectedApps";
+import { PluginHooks } from "./PluginHooks";
 import { ApiKeys, Providers } from "./AccessSettings";
 import { useEffect, useState } from "react";
 import { Api, getPref, setPref, type AppSettings } from "../api";
@@ -56,6 +57,8 @@ export function SettingsView({ api, onChanged, onSignOut, onOpenVoices }: Props)
       <Devices onOpenVoices={onOpenVoices} />
 
       <ConnectedApps api={api} />
+
+      <PluginHooks api={api} />
 
       <section className="card setting">
         <div className="setting-head">

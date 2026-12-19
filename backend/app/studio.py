@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 
 from app import catalog, delegation, voices
+from app.accounts import person
 from app.engines import EngineError
 
 log = logging.getLogger(__name__)
@@ -147,6 +148,7 @@ async def create_image(
         (data_dir(app, "images") / f"{image_id}.png").write_bytes(base64.b64decode(b64))
         app.state.db.add_image(image_id, f"image/{variant['tag']}", prompt, params)
         ids.append(image_id)
+    _created(app, "image", ids, f"image/{variant['tag']}", prompt)
     return {
         "ids": ids,
         "images": result["images"],
@@ -156,6 +158,12 @@ async def create_image(
         "params": params,
         "timings": {k: result.get(k) for k in ("placement", "load_seconds", "generate_seconds")},
     }
+
+
+def _created(app, kind: str, ids: list[str], model: str, prompt: str) -> None:
+    """Tell plugin event hooks about new media (``media.created``)."""
+    data = {"kind": kind, "ids": ids, "model": model, "prompt": prompt}
+    app.state.hooks.emit("media.created", data, person())
 
 
 def save_upload(app, data: bytes, filename: str, content_type: str | None) -> str:
@@ -247,6 +255,7 @@ async def _run_video(app, job: dict, payload: dict) -> None:
             "steps": payload["steps"] or payload["config"].get("steps"),
         }
         app.state.db.add_video(job["id"], job["model"], job["prompt"], params)
+        _created(app, "video", [job["id"]], job["model"], job["prompt"])
         job.update(status="done", phase="done", params=params)
     except EngineError as exc:
         job.update(status="error", error=str(exc))
@@ -314,7 +323,9 @@ async def speak_to_library(
     params = {"voice": voice or "af_heart", "speed": speed}
     if stored := voices.get(app, voice):
         params["voice_name"] = stored["name"]
-    return app.state.db.add_audio(audio_id, f"audio/{tag}", text, params)
+    record = app.state.db.add_audio(audio_id, f"audio/{tag}", text, params)
+    _created(app, "audio", [audio_id], f"audio/{tag}", text)
+    return record
 
 
 async def transcribe_file(app, model: str, path: Path, language: str | None = None) -> dict:

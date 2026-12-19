@@ -93,6 +93,21 @@ CREATE TABLE IF NOT EXISTS rules (
 CREATE INDEX IF NOT EXISTS rules_scope ON rules(scope);
 
 
+CREATE TABLE IF NOT EXISTS personas (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL DEFAULT '',
+    shared INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    emoji TEXT NOT NULL DEFAULT '',
+    instructions TEXT NOT NULL DEFAULT '',
+    model TEXT,
+    voice TEXT,
+    memory INTEGER NOT NULL DEFAULT 1,
+    apps INTEGER NOT NULL DEFAULT 1,
+    web INTEGER NOT NULL DEFAULT 1,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS memory_moves (
     user_id TEXT PRIMARY KEY,
     moved INTEGER NOT NULL,
@@ -763,6 +778,45 @@ class Database:
             )
             return gone.rowcount > 0
 
+    def list_personas(self) -> list[dict]:
+        """Your own personas and the ones shared with everyone, by name."""
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM personas WHERE owner = ? OR shared = 1 ORDER BY name COLLATE NOCASE",
+                (self.me(),),
+            ).fetchall()
+        return [_persona(r) for r in rows]
+
+    def get_persona(self, persona_id: str) -> dict | None:
+        """A persona you may use: your own or a shared one."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM personas WHERE id = ? AND (owner = ? OR shared = 1)",
+                (persona_id, self.me()),
+            ).fetchone()
+        return _persona(row) if row else None
+
+    def add_persona(self, fields: dict) -> dict:
+        now = time.time()
+        row = {"id": new_id(), "owner": self.me(), "shared": 0, "name": "", "emoji": "",
+               "instructions": "", "model": None, "voice": None, "memory": 1, "apps": 1, "web": 1,
+               "created_at": now, "updated_at": now} | _persona_columns(fields)  # fmt: skip
+        with self.connect() as db:
+            cols, marks = ", ".join(row), ", ".join(f":{k}" for k in row)
+            db.execute(f"INSERT INTO personas ({cols}) VALUES ({marks})", row)  # noqa: S608
+        return self.get_persona(row["id"])
+
+    def update_persona(self, persona_id: str, fields: dict) -> dict | None:
+        changes = _persona_columns(fields) | {"updated_at": time.time()}
+        sets = ", ".join(f"{k} = :{k}" for k in changes)
+        with self.connect() as db:
+            db.execute(f"UPDATE personas SET {sets} WHERE id = :id", changes | {"id": persona_id})  # noqa: S608
+        return self.get_persona(persona_id)
+
+    def delete_persona(self, persona_id: str) -> None:
+        with self.connect() as db:
+            db.execute("DELETE FROM personas WHERE id = ?", (persona_id,))
+
     def memory_moved(self, user_id: str | None = None) -> dict | None:
         """When this person's memories were moved into Brain, and how many."""
         with self.connect() as db:
@@ -922,3 +976,18 @@ def _msg(row: sqlite3.Row) -> dict:
     d = dict(row)
     d["meta"] = json.loads(d["meta"]) if d.get("meta") else None
     return d
+
+
+PERSONA_FLAGS = ("shared", "memory", "apps", "web")
+PERSONA_TEXT = ("name", "emoji", "instructions", "model", "voice")
+
+
+def _persona_columns(fields: dict) -> dict:
+    out = {k: fields[k] for k in PERSONA_TEXT if k in fields}
+    out |= {k: int(bool(fields[k])) for k in PERSONA_FLAGS if k in fields}
+    return out
+
+
+def _persona(row) -> dict:
+    d = dict(row)
+    return d | {k: bool(d[k]) for k in PERSONA_FLAGS}
