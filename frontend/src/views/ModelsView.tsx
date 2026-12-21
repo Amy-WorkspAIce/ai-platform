@@ -104,9 +104,7 @@ export function ModelsView({ api, onModelsChanged, onUseModel, onOpenSettings }:
       const newlyDone = list.filter((p) => p.done && !seenDone.current.has(p.model));
       newlyDone.forEach((p) => seenDone.current.add(p.model));
       if (newlyDone.some((p) => !p.error)) await changed();
-    } catch {
-      // transient; next poll retries
-    }
+    } catch {}
   }, [api, changed]);
 
   useEffect(() => {
