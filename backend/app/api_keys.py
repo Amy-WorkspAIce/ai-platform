@@ -9,7 +9,8 @@ Scopes: ``full`` (everything, like the main key) or ``openai`` (only ``/v1``: mo
 completions, so a tool can use the models but not change settings, install models or read
 chats). Hub service accounts, pushed by the hub, are ``read`` (status, models, providers,
 connectors) or ``read-chats`` (also conversations and memory): GET only. Since 0.21 they are
-``hub`` with a list of ``scopes`` (app.scopes) instead; older ones are read as their scopes.
+``hub`` with a list of ``scopes`` (app.scopes) instead. Since 0.30 (AMY-129) only that list
+counts: an account the hub sent without scopes may do nothing until the hub is updated.
 """
 
 import hashlib
@@ -31,12 +32,11 @@ ACCOUNT_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
 def hub_scopes(record: dict) -> list[str]:
-    """A hub service account's scopes (older records: what "read"/"read-chats" allowed)."""
-    from app.scopes import OLD_HUB
+    """A hub service account's scopes: only its list (AMY-129). A record without one, from an
+    Admin Dashboard too old to send scopes, may do nothing."""
+    from amy_common.scopes import OLD_GRANT
 
-    if "scopes" in record:
-        return list(record["scopes"])
-    return list(OLD_HUB.get(record.get("scope"), []))
+    return list(record["scopes"]) if "scopes" in record else [OLD_GRANT]
 
 
 TOUCH_EVERY = 60
@@ -112,19 +112,22 @@ class ApiKeys:
 
     def put_hub(self, account_id: str, name: str, key_hash: str, grants: dict) -> dict:
         """Add or update a hub service account. ``grants``: ``{"scopes": [...]}`` (see
-        app.scopes); older hubs send ``{}`` (read) or ``{"chats": true}`` (read with chats)."""
+        app.scopes). An Admin Dashboard too old to send scopes gets an account that may do
+        nothing (AMY-129); ``old`` in the result says so."""
         if not ACCOUNT_ID.match(account_id or ""):
             raise ValueError("Bad account id.")
         if not HEX64.match(key_hash or ""):
             raise ValueError("key_hash must be a SHA-256 hex digest.")
         name = " ".join(str(name or "").split())[:60] or account_id
-        from app.scopes import OLD_HUB, SCOPES
+        from amy_common.scopes import OLD_GRANT
+
+        from app.scopes import SCOPES
 
         grants = grants or {}
         if "scopes" in grants:
             scopes, unknown = SCOPES.known([str(s) for s in grants.get("scopes") or []])
         else:
-            scopes, unknown = OLD_HUB["read-chats" if grants.get("chats") else "read"], []
+            scopes, unknown = [OLD_GRANT], []
         rid = "hub-" + account_id
         with self._lock:
             data = dict(self._read())
@@ -141,7 +144,7 @@ class ApiKeys:
                 "last_used_at": old.get("last_used_at"),
             }
             self._write(data)
-        return {**self._public(data[rid]), "unknown": unknown}
+        return {**self._public(data[rid]), "unknown": unknown, "old": "scopes" not in grants}
 
     def remove_hub(self, account_id: str) -> bool:
         with self._lock:

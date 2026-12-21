@@ -124,7 +124,8 @@ call, and it can act on those apps through their APIs.
   (`status:read`, `models:write`, `chat`, `agent`, `memory:read`...; the list is in
   `amy-app.json` and `GET /api/scopes`). A bot the hub made only gets the scopes an admin
   ticked; keys, tokens, backups and service accounts are never open to one, and a refusal names
-  the missing scope. Accounts from before keep what they could read.
+  the missing scope. Since v0.30 (AMY-129) only that list counts: an account the hub sends
+  without scopes (an Admin Dashboard from before scopes) may do nothing until the hub is updated.
 - **Runs anywhere.** Unraid template, Docker Compose, Docker Desktop (Windows/macOS), bare metal.
 
 ## Quick start

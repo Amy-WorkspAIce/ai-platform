@@ -132,46 +132,39 @@ def test_saved_providers_survive_restart(tmp_path, monkeypatch):
         assert [p["name"] for p in c.get("/api/providers", headers=MAIN).json()] == ["vllm"]
 
 
-def test_hub_service_accounts_from_before_scopes_only_read(client, tmp_path):
-    """AMY-115 grants ({} and {"chats": true}) still mean what they did, now as scopes."""
+def test_amy_129_hub_accounts_without_scopes_may_do_nothing(client, tmp_path):
+    """Grants from an Admin Dashboard too old to send scopes ({} and {"chats": true}) no
+    longer mean "read": the account may do nothing until the hub is updated."""
     import hashlib
 
     key = "amy_" + "r" * 43
     body = {
         "name": "Claude-Bot",
         "key_hash": hashlib.sha256(key.encode()).hexdigest(),
-        "grants": {},
+        "grants": {"chats": True},
     }
     other = client.post("/api/keys", json={"name": "x", "scope": "full"}, headers=MAIN).json()
     assert client.put("/api/service-accounts/hub/abc", json=body,
                       headers=bearer(other["key"])).status_code == 403  # fmt: skip
     put = client.put("/api/service-accounts/hub/abc", json=body, headers=MAIN)
-    assert put.status_code == 200 and put.json()["notes"] == []
+    assert put.status_code == 200 and "update the Admin Dashboard" in put.json()["notes"][-1]
     assert key not in (tmp_path / "secrets" / "api_keys.json").read_text()
 
     me = bearer(key)
-    for path in ("/api/system", "/api/models/installed", "/api/providers", "/api/connectors",
-                 "/v1/models"):  # fmt: skip
-        assert client.get(path, headers=me).status_code not in (401, 403), path
-    for method, path in [("GET", "/api/keys"), ("GET", "/api/settings"),
-                         ("GET", "/api/conversations"), ("GET", "/api/memory"),
-                         ("POST", "/api/providers"), ("POST", "/v1/chat/completions"),
-                         ("DELETE", "/api/connectors/x"), ("PUT", "/api/service-accounts/hub/abc")]:  # fmt: skip
-        r = client.request(method, path, headers=me, json={})
-        detail = r.json()["detail"]
-        assert r.status_code == 403 and ("scope" in detail or "can't" in detail), (method, path)
+    for path in ("/api/system", "/api/models/installed", "/api/conversations", "/v1/models"):
+        r = client.get(path, headers=me)
+        assert r.status_code == 403 and "AMY-129" in r.json()["detail"], path
 
     listed = client.get("/api/keys", headers=MAIN).json()["keys"]
     hub = next(k for k in listed if k.get("source") == "hub")
     assert hub["name"] == "Claude-Bot" and hub["scope"] == "hub" and "hash" not in hub
-    assert hub["scopes"] == ["connectors:read", "models:read", "providers:read", "status:read"]
+    assert hub["scopes"] == ["!old-grant"]
     assert client.delete(f"/api/keys/{hub['id']}", headers=MAIN).status_code == 400
 
-    body["grants"] = {"chats": True}
+    body["grants"] = {"scopes": ["status:read"]}
     client.put("/api/service-accounts/hub/abc", json=body, headers=MAIN)
-    assert client.get("/api/conversations", headers=me).status_code == 200
-    assert client.get("/api/memory", headers=me).status_code == 200
-    assert client.post("/api/conversations", headers=me, json={}).status_code == 403
+    assert client.get("/api/system", headers=me).status_code == 200
+    assert client.get("/api/conversations", headers=me).status_code == 403
 
     assert client.delete("/api/service-accounts/hub/abc", headers=MAIN).status_code == 204
     assert client.get("/api/system", headers=me).status_code == 401

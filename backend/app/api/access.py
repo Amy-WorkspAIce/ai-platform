@@ -66,15 +66,19 @@ def _hub_only(request: Request) -> None:
 
 @hub_accounts.put("/{account_id}")
 async def put_hub_account(request: Request, account_id: str, body: HubAccount) -> dict:
-    """The hub adds or updates a service account: read-only; ``{"chats": true}`` also lets it
-    read conversations and memory."""
+    """The hub adds or updates a service account with the scopes it may use (AMY-116); one
+    without scopes may do nothing (AMY-129)."""
     _hub_only(request)
     try:
         record = request.app.state.api_keys.put_hub(account_id, body.name, body.key_hash,
                                                     body.grants)  # fmt: skip
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return {"ok": True, "notes": [f"The AI Platform has no scope {s}" for s in record["unknown"]]}
+    notes = [f"The AI Platform has no scope {s}" for s in record["unknown"]]
+    if record["old"]:
+        notes.append("The AI Platform: the grant has no scopes, so it may do nothing; update the "
+                     "Admin Dashboard")  # fmt: skip
+    return {"ok": True, "notes": notes}
 
 
 me = APIRouter(dependencies=[Depends(require_api_key)])

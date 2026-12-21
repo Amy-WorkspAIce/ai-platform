@@ -79,15 +79,3 @@ SCOPES = ScopeMap(
         ("GET /mcp", PUBLIC),
     ],
 )
-
-OLD_HUB = {
-    "read": ["status:read", "models:read", "providers:read", "connectors:read"],
-    "read-chats": [
-        "status:read",
-        "models:read",
-        "providers:read",
-        "connectors:read",
-        "chats:read",
-        "memory:read",
-    ],  # fmt: skip
-}
