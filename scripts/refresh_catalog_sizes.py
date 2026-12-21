@@ -30,7 +30,15 @@ def registry_size_gb(tag: str) -> float | None:
     return round(total / 1e9, 2)
 
 
+def utf8_output() -> None:
+    """Print UTF-8 whatever the console's code page, so non-ASCII text can't crash (AMY-186)."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> int:
+    utf8_output()
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
     engines = {e["id"]: e for e in catalog["engines"]}
     missing = []

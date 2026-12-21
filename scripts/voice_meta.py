@@ -107,7 +107,15 @@ def pitch(path: Path) -> float | None:
     return float(np.median(found)) if len(found) > 20 else None
 
 
+def utf8_output() -> None:
+    """Print UTF-8 whatever the console's code page, so non-ASCII text can't crash (AMY-186)."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> None:
+    utf8_output()
     parser = argparse.ArgumentParser()
     parser.add_argument("speaker_info", type=Path)
     parser.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "amy-voices")
