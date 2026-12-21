@@ -78,6 +78,7 @@ class World:
         self.extraction = extraction
         self.chat_requests: list[dict] = []
         self.learn_prompts: list[str] = []
+        self.learn_inputs: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else {}
@@ -88,6 +89,7 @@ class World:
             system = body["messages"][0]["content"]
             assert system.startswith("You keep this person's Brain"), system[:60]
             self.learn_prompts.append(system)
+            self.learn_inputs.append(body["messages"][1]["content"])
             return httpx.Response(
                 200, json={"choices": [{"message": {"content": json.dumps(self.extraction)}}]}
             )
@@ -216,3 +218,66 @@ def test_without_brain_memory_works_as_before(tmp_path):
     with TestClient(create_app(settings)) as c:
         assert not c.app.state.brain_memory.on
         assert "brain" not in c.get("/api/memory", headers=AUTH).json()
+
+
+JUNK = {
+    "add": [
+        {"title": "Intel Arc Pro B70 (fact):", "kind": "fact",
+         "details": "User found Intel Arc Pro B70 cards (~$1,299) with 32GB VRAM. Assistant "
+                    "compared them favorably to RTX 4090 for local inference."},
+        {"title": "Intel Arc Pro line (fact):", "kind": "topic",
+         "details": "User asked about Arc Pro cards; they exist as a pro alternative."},
+        {"title": "User explicitly requested adding previously shared facts to memory",
+         "kind": "fact", "details": ""},
+        {"title": "Me", "kind": "person", "details": "The user"},
+        {"title": "Lauren", "kind": "person", "details": "Their sister."},
+        {"title": "Runs an AI assistant named Amy on their server (fact): extra", "kind": "fact",
+         "details": ""},
+    ],
+    "update": [], "forget": [],
+    "links": [{"from": "Lauren", "to": "me", "type": "family_of"},
+              {"from": "me", "to": "Me", "type": "related"}],
+    "questions": [{"text": "How old is Lauren?", "topic": "family", "why": "To remember her"},
+                  {"text": "A second one", "topic": "x", "why": ""}],
+}  # fmt: skip
+
+
+def test_learning_sees_only_the_person_and_drops_what_the_assistant_said(client):
+    world = World(JUNK)
+    chat(client, world, "My sister Lauren is visiting. Which Arc Pro card is best?")
+    prompt = world.learn_prompts[0]
+    assert '"me"' in prompt and "family_of" in prompt and "questions" in prompt
+    learned = world.brain.learned[-1]
+    assert [a["title"] for a in learned["add"]] == [
+        "Lauren",
+        "Runs an AI assistant named Amy on their server",
+    ]
+    assert learned["links"] == [{"from": "Lauren", "to": "me", "type": "family_of"}]
+    assert learned["questions"] == [
+        {"text": "How old is Lauren?", "topic": "family", "why": "To remember her"}
+    ]
+
+
+def test_the_learning_model_never_sees_the_reply(client):
+    world = World({"add": [], "update": [], "forget": [], "links": []})
+    events = chat(client, world, "I live in Redmond.")
+    conv = next(e for e in events if e.get("conversation_id"))["conversation_id"]
+    chat(client, world, "My cats are Fen and Scry.", conv)
+    last = world.learn_inputs[-1]
+    assert "Fen and Scry" in last and "Redmond" in last
+    assert "Sure!" not in last and "Assistant" not in last
+
+
+def test_tidy_titles_and_screen():
+    from app.brain_memory import screen, tidy_title
+
+    assert tidy_title("Intel Arc Pro B65 (fact):") == "Intel Arc Pro B65"
+    assert tidy_title("AMD vs NVIDIA (fact): AMD lacks an Arc Pro line") == "AMD vs NVIDIA"
+    assert tidy_title("Developing Amy-WorkspAIce") == "Developing Amy-WorkspAIce"
+    kept = screen({"add": [{"title": "Quadro RTX 6000", "details": "User asked about Quadro "
+                            "cards. Assistant explained it is slower."},
+                           {"title": "Has two cats named Fen and Scry", "details": ""}],
+                   "update": [{"id": "e1", "details": "The assistant recommended a 4090."}],
+                   "links": [], "forget": [], "answered": [], "questions": []})  # fmt: skip
+    assert [a["title"] for a in kept["add"]] == ["Has two cats named Fen and Scry"]
+    assert kept["update"] == []

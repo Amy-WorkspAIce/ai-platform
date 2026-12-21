@@ -44,25 +44,34 @@ BACKGROUND_NOTE = """Entries marked (background) are shared knowledge for you to
 use them, but don't quote or list them to the person."""
 
 LEARN_PROMPT = """You keep this person's Brain: a private record of what matters about them and \
-their work, so future conversations can be more helpful. Review the latest exchange and decide \
-what to change.
+their life and work, so future conversations can be more helpful. You see only what the person \
+wrote in this chat; decide what to change.
 
 Worth keeping: who the person is, where they live (city and region only), their preferences \
 (style, tools, formats, units), their work, projects, the people and pets in their life and \
 how they relate, their setup, goals, decisions, and anything they ask you to remember.
 Not worth keeping: one-off tasks or questions, things only true right now, facts about the \
-world, what the assistant said, or anything sensitive (passwords, keys, tokens, account or card \
-numbers, street addresses, health or financial details) unless the person explicitly asks.
-Facts come only from what the PERSON said. A question about code, an error or a task says \
-nothing about them by itself: return empty lists for it.
+world (products, prices, specs, how things work), summaries of the conversation, notes about \
+the chat itself ("asked to remember", "can't use a terminal"), and anything sensitive \
+(passwords, keys, tokens, account or card numbers, street addresses, health or financial \
+details) unless the person explicitly asks. A question about code, an error, a product or a \
+task says nothing about them by itself: return empty lists for it.
+
+The person is the entry "me": it already exists, never add it. A fact about the person is \
+kind preference or fact and is linked to "me" (e.g. "Prefers metric units" related me). \
+Each person or pet they mention is its own person entry, titled by name, linked to "me" \
+(e.g. {{"from": "Lauren", "to": "me", "type": "family_of"}}, {{"from": "Fen", "to": "me", \
+"type": "pet_of"}}). Projects they work on link with works_on from "me".
 
 Entries have a short title (a name like "Maya" or "Website relaunch", or a few words like \
-"Prefers concise answers"), a kind ({kinds}) and one or two sentences of details. Facts about \
-the person themself are kind preference or fact. Link entries when the exchange says how they \
-relate (types like works_on, works_at, manages, member_of, leads, part_of, family_of, \
-married_to, friend_of, lives_in, related).
+"Prefers concise answers"; never a sentence, never ending in "(fact):"), a kind ({kinds}) and \
+one or two sentences of details written about the person, not about the assistant. Link \
+types: works_on, works_at, manages, member_of, leads, part_of, family_of, married_to, \
+friend_of, pet_of, lives_in, related.
 If something already in the Brain changed, update its details instead of adding a duplicate. \
 If the person asks to forget something or says it's wrong, forget it.
+If what they wrote leaves an obvious gap about them worth filling later (a person named with \
+no relation, a project with no goal), add at most one short, friendly question.
 
 Already in their Brain (id: title (kind): details):
 {known}
@@ -70,8 +79,9 @@ Already in their Brain (id: title (kind): details):
 Reply with only JSON in this shape (empty lists when nothing changes):
 {{"add": [{{"title": "...", "kind": "...", "details": "..."}}],
   "update": [{{"id": "...", "details": "..."}}],
-  "links": [{{"from": "<title>", "to": "<title>", "type": "..."}}],
-  "forget": ["id", ...]}}"""
+  "links": [{{"from": "<title or me>", "to": "<title or me>", "type": "..."}}],
+  "forget": ["id", ...],
+  "questions": [{{"text": "...", "topic": "one or two words", "why": "..."}}]}}"""
 
 
 QUESTION_PROMPT = """Your Brain has a question for this person: "{text}" If it fits naturally \
@@ -204,10 +214,10 @@ class BrainMemory:
             "\n".join(f"{e['id']}: {e['title']} ({e['kind']}): {e['details'][:200]}" for e in known)
             or "(nothing related yet)"
         )
-        exchange = f"Person: {user_message[:4000]}\n\nAssistant: {assistant_reply[:2000]}"
+        exchange = f"Person: {user_message[:4000]}"
         if earlier:
             before = "\n\n".join(f"Person: {m[:1500]}" for m in earlier)
-            exchange = f"Earlier in this chat:\n{before}\n\nLatest exchange:\n{exchange}"
+            exchange = f"Earlier in this chat:\n{before}\n\nLatest message:\n{exchange}"
         payload = {
             "model": model,
             "messages": [
@@ -256,7 +266,11 @@ class BrainMemory:
                 and x.get("id") == question["id"]
                 and str(x.get("answer") or "").strip()
             ][:1],
+            "questions": [
+                x for x in data.get("questions") or [] if isinstance(x, dict) and x.get("text")
+            ][:1],
         }
+        found = screen(found)
         if not any(found.values()):
             return []
         source = {
@@ -274,6 +288,51 @@ def line(e: dict) -> str:
     return f"- {e['title']} ({e['kind']}{whose}){details}{background}"
 
 
+ABOUT_ASSISTANT = re.compile(
+    r"\b(the )?(assistant|ai) (compared|explained|said|suggested|recommended|noted|told|"
+    r"answered|replied|mentioned|thinks|found|helped)\b"
+    r"|\buser asked (about|for|if|whether|how|what)\b"
+    r"|\b(add|adding|save|saving|store|storing|remember|remembering)\b[^.]{0,40}"
+    r"\b(to|in|into) (memory|the brain|brain)\b"
+    r"|\bpreviously shared\b",
+    re.I,
+)
+KIND_SUFFIX = re.compile(r"\s*\(\s*(" + "|".join(KINDS) + r")\s*\)\s*:?.*$", re.I | re.S)
+
+
+def tidy_title(title: str) -> str:
+    """A title the model wrote, without a "(fact):" style tail and anything after it."""
+    return KIND_SUFFIX.sub("", " ".join(str(title).split())).rstrip(" :")
+
+
+def screen(found: dict) -> dict:
+    """The safety net behind the prompt: drop what is about the assistant or the chat, and
+    tidy titles, whatever the model did."""
+    add = []
+    for x in found["add"]:
+        title = tidy_title(x.get("title") or "")
+        bad = ABOUT_ASSISTANT.search(f"{title} {x.get('details') or ''}")
+        if title and title.lower() != "me" and not bad:
+            add.append(x | {"title": title})
+    links = []
+    for x in found["links"]:
+        ends = [tidy_title(x.get(k) or "") for k in ("from", "to")]
+        if all(ends) and ends[0].lower() != ends[1].lower():
+            links.append(x | {"from": ends[0], "to": ends[1]})
+    return found | {
+        "add": add,
+        "update": [
+            x for x in found["update"] if not ABOUT_ASSISTANT.search(str(x.get("details") or ""))
+        ],
+        "links": links,
+        "questions": [
+            x
+            for x in found.get("questions") or []
+            if not ABOUT_ASSISTANT.search(str(x.get("text") or ""))
+        ],
+    }
+
+
 def clean(found: dict) -> dict:
     """Trim what the model wrote to the sizes Brain accepts."""
     return {
@@ -288,6 +347,10 @@ def clean(found: dict) -> dict:
                    "type": str(x.get("type") or "related")[:30]}
                   for x in found["links"] if x.get("from") and x.get("to")],
         "forget": [str(x) for x in found["forget"]],
+        **({"questions": [{"text": str(x["text"]).strip()[:500],
+                           "topic": str(x.get("topic") or "")[:60],
+                           "why": str(x.get("why") or "")[:300]}
+                          for x in found["questions"]]} if found.get("questions") else {}),
         **({"answered": [{"id": str(x["id"]), "answer": str(x["answer"]).strip()[:2000]}
                          for x in found["answered"]]} if found.get("answered") else {}),
     }  # fmt: skip

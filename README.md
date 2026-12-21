@@ -90,6 +90,12 @@ call, and it can act on those apps through their APIs.
 - **Brain's questions in chat** (v0.27): when Brain has an open question that fits what you're
   talking about, Amy may ask it once at the end of a reply. If you answer, the answer goes to
   Brain and the question is closed.
+- **Cleaner learning in Brain** (v0.29): Amy learns only from what you wrote, never from her
+  own replies, so product specs, prices and summaries of the chat no longer end up in your
+  brain. Facts about you are linked to you ("me"), and the people and pets you mention become
+  their own entries linked to you (e.g. Lauren, family of you). When something you said leaves
+  an obvious gap, Amy can add one question to Brain. A safety net drops anything about what the
+  assistant said or about the chat itself, and tidies titles like "Arc Pro B70 (fact):".
 - **Long chats just work**: old tool output is trimmed and the oldest messages are summarized
   automatically when a conversation outgrows the model's context window.
 - **Web access**: the model can search the web through a built-in, private SearXNG
