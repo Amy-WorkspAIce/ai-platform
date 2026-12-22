@@ -19,6 +19,11 @@ SCOPES = ScopeMap(
         Scope("models:write", "Manage models", "Download and delete models"),
         Scope("chat", "Run models", "Use the models: chat completions, pictures, speech (/v1)"),
         Scope("agent", "Agent mode", "Run Amy as an agent with tools, workspaces, approvals"),
+        Scope(
+            "apps",
+            "Use connected apps over /v1",
+            "amy_tools on /v1 chat: Docs, Tasks, GitHub...; changes only with always-allow rules",
+        ),
         Scope("chats:write", "Change chats", "Start, continue, rename and delete conversations"),
         Scope("memory:write", "Change memory", "Add, change and forget memories"),
         Scope("rules:write", "Change rules", "Add, change and remove rules"),

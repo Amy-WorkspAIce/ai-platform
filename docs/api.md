@@ -14,19 +14,18 @@ All endpoints except `/health` require `Authorization: Bearer <api key>`.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/v1/models` | Models from every reachable provider, as `provider/model` IDs. |
-| POST | `/v1/chat/completions` | Standard OpenAI chat request. Supports `stream: true` (SSE). The request is forwarded to the provider unchanged, except that `model` is rewritten to the upstream name. |
-| POST | `/v1/embeddings` | Standard OpenAI embeddings request (`input`: a string or a list). `model: "auto"` uses the installed embedding model (e.g. `nomic-embed-text` in Ollama). 404 when no embedding model is installed. Brain uses it for search by meaning. |
+| GET | `/v1/models` | Models from every reachable provider, as `provider/model` IDs, with `capability` (`chat`, `embedding`, ...) and `tools` (whether the model can call tools, when known). |
+| POST | `/v1/chat/completions` | Standard OpenAI chat request. Supports `stream: true` (SSE) and tool calling: your own `tools` reach the model and its `tool_calls` come back to you. Other providers get the request unchanged except `model`; Ollama models go to Ollama's own `/api/chat` (translated both ways) so each request carries the context length chosen in Settings (`options.num_ctx`, which Ollama's `/v1` ignores). Extension **`amy_tools: true`**: the model may use the platform's connected apps (Docs, Sheets, Slides, Tasks, GitHub...), run here with chat's approval rules. Nobody can approve over the API, so an action that changes something runs only if an "always allow" rule covers it; otherwise the model is told it wasn't done. The reply adds `amy_tool_calls: [{name, ok, allowed_by?, refused?}]`. Not combined with your own `tools` (400). Hub service accounts need the `apps` scope. |
+| POST | `/v1/completions` | Plain text completion for older tools: `prompt` (and `suffix`) continued as written, `max_tokens`, `temperature`, `stop`, `stream`. Ollama models use `/api/generate` in raw mode (no chat template) with the chosen context length; other providers get the request unchanged except `model`. |
+| POST | `/v1/embeddings` | Standard OpenAI embeddings request (`input`: a string or a list of up to 256, `dimensions`?). `model`: `"auto"` (the installed Ollama embedding model memory uses, e.g. `nomic-embed-text`), an installed Ollama embedding model (`ollama/bge-m3` or `bge-m3`), or another provider's model as `provider/model` (forwarded). 404 when there's no such model; 400 for a chat model. Brain uses it for search by meaning. |
 
 | POST | `/v1/images/generations` | OpenAI-style image request: `model` (`image/<tag>`), `prompt`, `n`, `size`. Extensions: `negative_prompt`, `steps`, `guidance`, `seed`. Returns `b64_json` images; they are also saved to the gallery. |
 | POST | `/v1/videos/generations` | `{"model": "image/<repo>", "prompt", "negative_prompt"?, "width"?, "height"?, "frames"?, "fps"?, "steps"?, "seed"?}` → `202 {"id"}`. Runs in the background; poll `/api/videos/jobs`. |
 | POST | `/v1/audio/transcriptions` | Multipart upload: `file`, `model` (`audio/whisper-...`), optional `language`, `response_format` (`json`, `text`, `verbose_json`). |
 | POST | `/v1/audio/speech` | `{"model": "audio/kokoro-82m", "input": "...", "voice": "af_heart", "speed": 1.0, "response_format": "wav"}`. Returns audio (`wav`, `flac` or `ogg`). `"model": "auto"` uses the speech model chosen on the Voices page; with no `voice`, that model speaks in the voice chosen there (other models use their own default). |
 
-`/v1/models` lists chat models plus installed image/audio models. Each entry has a
-`capability`: `chat`, `image`, `transcription` or `speech`.
-
-Planned: `/v1/embeddings`, `/v1/completions`, tool calling with connector tools.
+`/v1/models` lists chat and embedding models plus installed image/audio models. Each entry has
+a `capability`: `chat`, `embedding`, `image`, `transcription` or `speech`.
 
 ## Management (`/api`)
 
@@ -51,7 +50,7 @@ Planned: `/v1/embeddings`, `/v1/completions`, tool calling with connector tools.
 | POST | `/api/conversations/{id}/fork` | `{"user_index": n}`: a new chat with this one up to the end of that message's turn (replies and tool steps included), same folder, model and settings (**New chat from here**). |
 | GET | `/api/conversations/{id}/details` | The chat's Details panel: `memories` (what memory did in it, oldest first: `{id, action, text, memory_id, created_at, exists}`, `action` one of `remembered`, `updated`, `removed`, `failed`, `recalled`; `exists` is false once the fact is forgotten) and `subagents` (other models it handed work to: `{id, kind, model, task, status, result, started_at, finished_at}`, `kind` one of `ask`, `image`, `video`, `speech`; `status` one of `running`, `done`, `failed`, `stopped`). Agent chat streams the same rows live as `subagent` events. |
 | PUT/DELETE | `/api/settings/github` | `{"token"}`: the GitHub token for the GitHub connected app and agent mode's git (checked against GitHub first; 409 when `AMY_GITHUB_TOKEN` sets it). `PUT /api/settings/github/enabled` `{enabled}` turns the app's tools on or off. `GET /api/settings` has `github: {token_set, username, scopes, source, enabled, tools}`. |
-| PUT | `/api/settings/context` | `{"tokens": 32768}` (8k-256k) or `null` for the default: the context window chats use. With the bundled Ollama it restarts to apply it. `GET /api/settings` has `context: {tokens, chosen, default, choices, bundled_ollama, model_limits}`. |
+| PUT | `/api/settings/context` | `{"tokens": 32768}` (8k-256k) or `null` for the default: the context window chats use. Ollama gets it with every request, so it applies from the next message without a restart. `GET /api/settings` has `context: {tokens, chosen, default, choices, bundled_ollama, ollama, model_limits}`. |
 | GET | `/api/connectors` | Connected apps (MCP servers) whose tools chat uses: `{id, name, url, enabled, source, has_key, server?, error?, tools?}`; `tools` is `[{name, description, changes}]` from the last check (`changes`: the tool may change things, so chat asks first). Keys are never returned. |
 | PUT/DELETE | `/api/connectors/{id}` | Add or change a connector: `{"name"?, "url"?, "api_key"?, "enabled"?, "source"?: "user"|"hub"}` (`id`: lowercase letters, digits, dashes; a new one needs `url`, the MCP endpoint; `"api_key": ""` removes the key). The hub registers each app it installs that serves MCP. Chat offers the tools of enabled connectors as `<id>_<tool>`. |
 | POST | `/api/connectors/{id}/test` | Ask the app for its tools now. |
@@ -67,6 +66,8 @@ Planned: `/v1/embeddings`, `/v1/completions`, tool calling with connector tools.
 | POST | `/api/images/upload` | Add your own image (multipart `file`), e.g. for the chat to edit. |
 | GET | `/api/audio` | Library: speech generated by chat (or `/v1/audio/speech` with `"save": true`). |
 | GET/DELETE | `/api/audio/{id}` | Fetch the WAV, or delete it. |
+| PUT | `/api/settings/search` | `{"searxng_url": "http://host:8888"|null}`: use your own SearXNG for web search (its JSON output must be on); `null` goes back to `AMY_SEARXNG_URL` or the built-in one. |
+| POST | `/api/settings/search/test` | `{"query"?}`: one search the way chat does it: `{ok, provider, skipped, results: [{title, url}]}` or `{ok: false, error}`. |
 | PUT | `/api/settings/models` | `{"capability": "chat"|"coding"|"image"|"video"|"speech"|"transcription", "model": "<id>"|null}`: pin a model, or `null` for best installed. `chat` and `coding` are what the chat box uses on Auto. |
 | GET | `/api/rules?scope=` | Rules for `global`, `folder:<id>` or `workspace:<name>`: `{scope, rules, inherited, project}`. `inherited` is the global rules, each with `excluded` for this scope; `project` is the workspace's own rule files (AGENTS.md, CLAUDE.md, .cursorrules, .cursor/rules/, .amy/rules/). |
 | POST | `/api/rules` | `{"name", "text", "scope"?, "applies"?}`; `applies` is `always`, `chat` or `agent`. |

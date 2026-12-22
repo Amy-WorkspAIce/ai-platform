@@ -3,7 +3,7 @@ import { ConnectedApps } from "./ConnectedApps";
 import { PluginHooks } from "./PluginHooks";
 import { ApiKeys, Providers } from "./AccessSettings";
 import { useEffect, useState } from "react";
-import { Api, getPref, setPref, type AppSettings } from "../api";
+import { Api, getPref, setPref, type AppSettings, type SearchInfo, type SearchTest } from "../api";
 import { SuiteThemeNote, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { MIC_PREF, SPEAKER_PREF, canChooseSpeaker, useAudioDevices, useDevicePref } from "../devices";
 import { canRecord } from "../recorder";
@@ -89,18 +89,16 @@ export function SettingsView({ api, onChanged, onSignOut, onOpenVoices }: Props)
           {settings.search.providers.map((p) => (
             <li key={p}>
               {p === "searxng"
-                ? settings.search.bundled_searxng
-                  ? "SearXNG (built in, private; asks Bing, Yahoo, DuckDuckGo and others at once)"
-                  : "SearXNG (your instance)"
+                ? settings.search.searxng_url || settings.search.env_searxng_url
+                  ? `SearXNG (yours, ${settings.search.searxng_url || settings.search.env_searxng_url})`
+                  : "SearXNG (built in, private; asks Bing, Yahoo, DuckDuckGo and others at once)"
                 : p === "brave"
                   ? "Brave Search API"
-                  : "DuckDuckGo (fallback)"}
+                  : "DuckDuckGo (fallback; can stop working when their page changes)"}
             </li>
           ))}
         </ol>
-        <p className="muted small">
-          Change providers with environment variables (<code>AMY_SEARXNG_URL</code>, <code>AMY_BRAVE_API_KEY</code>).
-        </p>
+        <SearchSettings api={api} info={settings.search} onChange={(search) => setSettings({ ...settings, search })} />
       </section>
 
       <Appearance />
@@ -319,6 +317,93 @@ function DefaultModels({
   );
 }
 
+function SearchSettings({ api, info, onChange }: { api: Api; info: SearchInfo; onChange: (s: SearchInfo) => void }) {
+  const [url, setUrl] = useState(info.searxng_url ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [test, setTest] = useState<SearchTest | null>(null);
+
+  async function save(value: string | null) {
+    setBusy(true);
+    setError("");
+    setTest(null);
+    try {
+      const r = await api.saveSearxng(value);
+      onChange(r);
+      setUrl(r.searxng_url ?? "");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runTest() {
+    setBusy(true);
+    setError("");
+    try {
+      setTest(await api.testSearch("weather forecast"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const dirty = url.trim().replace(/\/+$/, "") !== (info.searxng_url ?? "");
+  return (
+    <>
+      <p className="muted small">
+        <strong>Your own SearXNG</strong> (optional): its address, with JSON output turned on in its settings
+        (<code>search.formats: [html, json]</code>).
+        {info.env_searxng_url ? ` It replaces ${info.env_searxng_url} from AMY_SEARXNG_URL.` : ""}
+      </p>
+      <form
+        className="token-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (dirty) void save(url.trim() || null);
+        }}
+      >
+        <input
+          type="url"
+          aria-label="SearXNG address"
+          value={url}
+          placeholder={info.env_searxng_url || "http://192.168.1.20:8888"}
+          onChange={(e) => setUrl(e.target.value)}
+          disabled={busy}
+        />
+        <button className="primary" disabled={busy || !dirty}>
+          Save
+        </button>
+        {info.searxng_url && (
+          <button type="button" disabled={busy} onClick={() => void save(null)}>
+            Use the default
+          </button>
+        )}
+        <button type="button" disabled={busy} onClick={() => void runTest()}>
+          {busy ? "Searching…" : "Test search"}
+        </button>
+      </form>
+      {test &&
+        (test.ok ? (
+          <p className="ok small">
+            {test.results.length
+              ? `Works: ${test.results.length} results from ${test.provider}.`
+              : `${test.provider} answered but found nothing.`}
+            {test.skipped?.length ? ` Skipped: ${test.skipped.join("; ")}` : ""}
+          </p>
+        ) : (
+          <p className="error small">{test.error}</p>
+        ))}
+      {error && <p className="error small">{error}</p>}
+      <p className="muted small">
+        A Brave Search API key can be added with <code>AMY_BRAVE_API_KEY</code>.
+      </p>
+    </>
+  );
+}
+
 const k = (n: number) => (n >= 1024 ? `${Math.round(n / 1024)}k` : String(n));
 
 function ContextLength({ api, info, onChange }: { api: Api; info: AppSettings["context"]; onChange: (c: AppSettings["context"]) => void }) {
@@ -336,11 +421,9 @@ function ContextLength({ api, info, onChange }: { api: Api; info: AppSettings["c
       const r = await api.saveContextLength(value ? Number(value) : null);
       onChange(r);
       setNote(
-        info.bundled_ollama
-          ? r.restarted
-            ? "Saved. The model server restarted to apply it; the next message reloads the model (a few seconds)."
-            : "Saved, but the model server couldn't be restarted: restart the AI Platform to apply it."
-          : "Saved. Amy now plans for this size; set OLLAMA_CONTEXT_LENGTH to match on your model server.",
+        r.ollama
+          ? "Saved. It applies from the next message; the model reloads once (a few seconds)."
+          : "Saved. Amy now plans chats for this size; set the same length on your model server.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

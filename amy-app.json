@@ -160,6 +160,13 @@
       "admin": false
     },
     {
+      "id": "apps",
+      "label": "Use connected apps over /v1",
+      "description": "amy_tools on /v1 chat: Docs, Tasks, GitHub...; changes only with always-allow rules",
+      "write": true,
+      "admin": false
+    },
+    {
       "id": "chats:write",
       "label": "Change chats",
       "description": "Start, continue, rename and delete conversations",

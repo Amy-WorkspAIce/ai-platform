@@ -348,10 +348,74 @@ def test_sizes_the_listing_lacks_are_added_up_from_the_files(tmp_path):
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(hf)) as c:
-            return await LiveCatalog(tmp_path, c).hf_families("transcription")
+            return await LiveCatalog(tmp_path, c).hf_families("transcription", force=True)
 
     variant = asyncio.run(go())[0]["variants"][0]
-    assert variant["size_gb"] == 3.09 and variant["vram_gb"] == 4.6
+    assert variant["size_gb"] == 3.09 and variant["vram_gb"] == 4.1
+    assert variant["size_estimated"] is False
+
+
+def test_image_estimates_match_what_installing_works_out(tmp_path):
+    """AMY-132: before install, an image model's memory needs come from the same per-component
+    sizing installing uses (the biggest component, not 70% of the whole), cached for later."""
+    siblings = [
+        {"rfilename": "model_index.json", "size": 500},
+        {"rfilename": "transformer/diffusion_pytorch_model.safetensors", "size": 12_000_000_000},
+        {"rfilename": "text_encoder/model.safetensors", "size": 9_000_000_000},
+        {"rfilename": "vae/diffusion_pytorch_model.safetensors", "size": 200_000_000},
+    ]
+    calls = []
+
+    def hf(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        calls.append(path)
+        if path == "/api/models":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "org/flux",
+                        "tags": ["diffusers:FluxPipeline"],
+                        "safetensors": {"total": 10_600_000_000},
+                    }
+                ],
+            )
+        if path == "/api/models/org/flux":
+            return httpx.Response(
+                200,
+                json={"tags": ["diffusers:FluxPipeline"], "siblings": siblings,
+                      "pipeline_tag": "text-to-image"},
+            )  # fmt: skip
+        if path.endswith("/model_index.json"):
+            return httpx.Response(
+                200,
+                json={"transformer": ["diffusers", "T"], "text_encoder": ["transformers", "E"],
+                      "vae": ["diffusers", "V"]},
+            )  # fmt: skip
+        return httpx.Response(404)
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(hf)) as c:
+            lc = live.LiveCatalog(tmp_path, c)
+            fams = await lc.hf_families("image", force=True)
+            spec = await live.diffusers_spec("org/flux", c, None)
+            return fams, spec
+
+    fams, spec = asyncio.run(go())
+    variant = fams[0]["variants"][0]
+    assert variant["vram_gb"] == spec["vram_gb"] == 14.0
+    assert variant["ram_gb"] == spec["ram_gb"] and variant["size_estimated"] is False
+    saved = json.loads((tmp_path / "hf-install-estimates.json").read_text(encoding="utf-8"))
+    assert saved["org/flux"]["vram_gb"] == 14.0
+
+    calls.clear()
+
+    async def again():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(hf)) as c:
+            return await live.LiveCatalog(tmp_path, c).hf_families("image", force=True)
+
+    assert asyncio.run(again())[0]["variants"][0]["vram_gb"] == 14.0
+    assert "/api/models/org/flux" not in calls
 
 
 def test_an_unwritable_cache_only_warns(tmp_path, caplog):

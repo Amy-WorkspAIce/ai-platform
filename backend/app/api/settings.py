@@ -1,14 +1,16 @@
 """Settings page API (``/api/settings``)."""
 
+import re
+
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app import __version__, context, routing
 from app.delegation import CAPABILITIES, installed_for
 from app.github_app import github_tools
-from app.ollama_admin import restart_bundled
 from app.security import require_api_key
-from app.tools.web import provider_chain
+from app.tools.web import WebError, provider_chain, search_detail, with_user_settings
 from app.user_settings import UserSettings, verify_github_token, verify_hf_token
 
 router = APIRouter(prefix="/api/settings", dependencies=[Depends(require_api_key)])
@@ -25,6 +27,14 @@ class ModelDefaultBody(BaseModel):
 
 class WebBody(BaseModel):
     enabled: bool
+
+
+class SearchBody(BaseModel):
+    searxng_url: str | None = Field(default=None, max_length=500)
+
+
+class SearchTestBody(BaseModel):
+    query: str = Field(default="weather forecast", min_length=1, max_length=200)
 
 
 CONTEXT_CHOICES = (8192, 16384, 32768, 65536, 131072, 262144)
@@ -68,12 +78,11 @@ def huggingface_status(us: UserSettings) -> dict:
 
 @router.get("")
 async def get_settings(request: Request) -> dict:
-    s = request.app.state.settings
     return {
         "version": __version__,
         "huggingface": huggingface_status(store(request)),
         "github": github_status(store(request)),
-        "search": {"providers": provider_chain(s), "bundled_searxng": s.bundled_searxng},
+        "search": search_info(request),
         "web_access": store(request).web_access,
         "voice": store(request).voice,
         "models": await model_choices(request),
@@ -101,20 +110,19 @@ async def context_info(request: Request) -> dict:
         "default": context.context_size(s),
         "choices": list(CONTEXT_CHOICES),
         "bundled_ollama": s.bundled_ollama,
+        "ollama": request.app.state.ollama_admin is not None,
         "model_limits": limits,
     }
 
 
 @router.put("/context")
 async def set_context(request: Request, body: ContextBody) -> dict:
-    """Choose the context window. With the bundled Ollama it restarts to apply it (loaded
-    models reload on the next message); another server needs OLLAMA_CONTEXT_LENGTH there."""
+    """Choose the context window. Ollama gets it with every message, so it applies to the
+    next one (a loaded model reloads once); other providers only get chats planned for it."""
     if body.tokens is not None and body.tokens not in CONTEXT_CHOICES:
         raise HTTPException(400, f"Pick one of {', '.join(map(str, CONTEXT_CHOICES))}")
-    s = request.app.state.settings
     store(request).set_context_length(body.tokens)
-    restarted = await restart_bundled(s.data_dir, body.tokens) if s.bundled_ollama else False
-    return await context_info(request) | {"restarted": restarted}
+    return await context_info(request)
 
 
 async def model_choices(request: Request) -> dict:
@@ -148,6 +156,44 @@ async def set_model_default(request: Request, body: ModelDefaultBody) -> dict:
 async def set_web_access(request: Request, body: WebBody) -> dict:
     store(request).set_web_access(body.enabled)
     return {"web_access": body.enabled}
+
+
+def search_info(request: Request) -> dict:
+    s, us = request.app.state.settings, store(request)
+    return {
+        "providers": provider_chain(with_user_settings(s, us)),
+        "bundled_searxng": s.bundled_searxng,
+        "searxng_url": us.searxng_url,
+        "env_searxng_url": s.searxng_url,
+    }
+
+
+@router.put("/search")
+async def set_search(request: Request, body: SearchBody) -> dict:
+    """Use your own SearXNG (its JSON API) for web search; empty goes back to the default."""
+    url = (body.searxng_url or "").strip().rstrip("/")
+    if url and not re.match(r"^https?://[^\s/]+", url):
+        raise HTTPException(400, "Give SearXNG's address, like http://192.168.1.20:8888")
+    store(request).set_searxng_url(url or None)
+    return search_info(request)
+
+
+@router.post("/search/test")
+async def test_search(request: Request, body: SearchTestBody) -> dict:
+    """Run one search the way chats do and say which provider answered."""
+    s = with_user_settings(request.app.state.settings, store(request))
+    try:
+        provider, results, skipped = await search_detail(body.query, s, request.app.state.http, 5)
+    except (WebError, httpx.HTTPError) as exc:
+        details = getattr(exc, "details", None)
+        error = "Every provider failed: " + "; ".join(details) if details else str(exc)
+        return {"ok": False, "error": error, "results": []}
+    return {
+        "ok": True,
+        "provider": provider,
+        "skipped": skipped,
+        "results": [{"title": r.title, "url": r.url} for r in results],
+    }
 
 
 @router.put("/voice")

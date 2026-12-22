@@ -349,7 +349,7 @@ export class Api {
       body: JSON.stringify({ voice }),
     });
   saveContextLength = (tokens: number | null) =>
-    this.request<ContextInfo & { restarted: boolean }>("/api/settings/context", {
+    this.request<ContextInfo>("/api/settings/context", {
       method: "PUT",
       body: JSON.stringify({ tokens }),
     });
@@ -362,6 +362,18 @@ export class Api {
     this.request<{ web_access: boolean }>("/api/settings/web", {
       method: "PUT",
       body: JSON.stringify({ enabled }),
+    });
+
+  saveSearxng = (searxng_url: string | null) =>
+    this.request<SearchInfo>("/api/settings/search", {
+      method: "PUT",
+      body: JSON.stringify({ searxng_url }),
+    });
+
+  testSearch = (query: string) =>
+    this.request<SearchTest>("/api/settings/search/test", {
+      method: "POST",
+      body: JSON.stringify({ query }),
     });
 
   audioList = () => this.request<GalleryAudio[]>("/api/audio");
@@ -468,10 +480,26 @@ export type ModelChoice = {
   installed: { id: string; name: string; fit: Fit }[];
 };
 
+export type SearchInfo = {
+  providers: string[];
+  bundled_searxng: boolean;
+  /** SearXNG chosen in Settings; null = the environment's or the built-in one. */
+  searxng_url: string | null;
+  env_searxng_url: string | null;
+};
+
+export type SearchTest = {
+  ok: boolean;
+  provider?: string;
+  skipped?: string[];
+  error?: string;
+  results: { title: string; url: string }[];
+};
+
 export type AppSettings = {
   version: string;
   huggingface: HfStatus;
-  search: { providers: string[]; bundled_searxng: boolean };
+  search: SearchInfo;
   web_access: boolean;
   /** Default text-to-speech voice; null = the model's own default. */
   voice: string | null;
@@ -497,6 +525,7 @@ export type ContextInfo = {
   default: number;
   choices: number[];
   bundled_ollama: boolean;
+  ollama: boolean;
   /** The longest context each installed model was trained for. */
   model_limits: Record<string, number>;
 };

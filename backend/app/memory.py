@@ -137,12 +137,15 @@ async def embedding_model(app) -> str | None:
     return None
 
 
-async def embed(app, texts: list[str], model: str) -> list[list[float]] | None:
+async def embed(
+    app, texts: list[str], model: str, dimensions: int | None = None
+) -> list[list[float]] | None:
     admin = app.state.ollama_admin
+    body: dict = {"model": model, "input": texts}
+    if dimensions:
+        body["dimensions"] = dimensions
     try:
-        resp = await admin.client.post(
-            f"{admin.server_url}/api/embed", json={"model": model, "input": texts}, timeout=60
-        )
+        resp = await admin.client.post(f"{admin.server_url}/api/embed", json=body, timeout=60)
         resp.raise_for_status()
         return resp.json().get("embeddings")
     except (httpx.HTTPError, ValueError) as exc:

@@ -21,7 +21,7 @@ def test_embeddings_come_from_the_installed_model(client, monkeypatch):
     async def model(app):
         return "nomic-embed-text:latest"
 
-    async def embed(app, texts, name):
+    async def embed(app, texts, name, dimensions=None):
         assert name == "nomic-embed-text:latest"
         return [[float(len(t)), 1.0] for t in texts]
 

@@ -156,9 +156,11 @@ when multiple users arrive.
 
 ## Context management
 
-Before each model call the chat is fitted to the context window (`AMY_CONTEXT_TOKENS`, else
-`OLLAMA_CONTEXT_LENGTH`, else 16384), with room reserved for the system prompt, tool schemas
-and the reply. Token counts are estimated (about 3.5 characters per token). First, old tool
+Before each model call the chat is fitted to the context window (**Settings → Context length**,
+else `AMY_CONTEXT_TOKENS`, else `OLLAMA_CONTEXT_LENGTH`, else 16384). Ollama gets the same number
+with every chat (`options.num_ctx` on its own `/api/chat`, which its OpenAI-style `/v1` ignores),
+so the window the chat is fitted to is the one the model loads with. Room is reserved for the
+system prompt, tool schemas and the reply. Token counts are estimated (about 3.5 characters per token). First, old tool
 results are cut down, keeping the last three intact. If the chat still doesn't fit, the oldest
 messages are summarized by the chat model into a running summary saved on the conversation
 (`summary`, `summary_upto`). Later turns send the summary plus the messages after it, so the

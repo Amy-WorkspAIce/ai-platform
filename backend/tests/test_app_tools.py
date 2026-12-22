@@ -60,6 +60,6 @@ def test_context_length_setting(client):  # noqa: F811
         client.put("/api/settings/context", headers=AUTH, json={"tokens": 12345}).status_code == 400
     )
     r = client.put("/api/settings/context", headers=AUTH, json={"tokens": 32768}).json()
-    assert r["tokens"] == 32768 and r["chosen"] == 32768 and r["restarted"] is False
+    assert r["tokens"] == 32768 and r["chosen"] == 32768
     r = client.put("/api/settings/context", headers=AUTH, json={"tokens": None}).json()
     assert r["tokens"] == r["default"]

@@ -1,9 +1,11 @@
 """Web access tools: search and page fetching.
 
 Search providers (``AMY_SEARCH_PROVIDER``):
-- ``searxng``     self-hosted SearXNG (recommended); needs ``AMY_SEARXNG_URL`` with JSON enabled
+- ``searxng``     SearXNG's JSON API (recommended): the one built into the full image, or your
+                  own (``AMY_SEARXNG_URL`` or Settings > Web access) with JSON output enabled
 - ``brave``       Brave Search API; needs ``AMY_BRAVE_API_KEY`` (free tier available)
-- ``duckduckgo``  no setup; scrapes DuckDuckGo's HTML endpoint, so best-effort
+- ``duckduckgo``  no setup; reads DuckDuckGo's HTML page, so only a fallback: when the page
+                  stops matching, search says so instead of finding nothing
 - ``auto``        the first configured of the above (default)
 
 ``fetch_url`` refuses private/LAN addresses unless ``AMY_WEB_ALLOW_PRIVATE`` is set, so a
@@ -33,7 +35,9 @@ MAX_PAGE_CHARS = 15_000
 
 
 class WebError(Exception):
-    pass
+    def __init__(self, message: str, details: list[str] | None = None):
+        super().__init__(message)
+        self.details = details or []
 
 
 @dataclass
@@ -44,6 +48,12 @@ class SearchResult:
 
 
 BUNDLED_SEARXNG_URL = "http://127.0.0.1:8888"
+
+
+def with_user_settings(settings: Settings, user_settings) -> Settings:
+    """The server settings with the SearXNG address chosen in Settings, if any."""
+    url = getattr(user_settings, "searxng_url", None) if user_settings else None
+    return settings.model_copy(update={"searxng_url": url}) if url else settings
 
 
 def searxng_endpoint(settings: Settings) -> str | None:
@@ -78,6 +88,13 @@ async def search(
     query: str, settings: Settings, client: httpx.AsyncClient, limit: int = 8
 ) -> list[SearchResult]:
     """Search with the first provider that works, falling back down the chain."""
+    return (await search_detail(query, settings, client, limit))[1]
+
+
+async def search_detail(
+    query: str, settings: Settings, client: httpx.AsyncClient, limit: int = 8
+) -> tuple[str, list[SearchResult], list[str]]:
+    """Like ``search``, and also which provider answered and why the earlier ones didn't."""
     errors = []
     for provider in provider_chain(settings):
         try:
@@ -91,8 +108,8 @@ async def search(
             log.warning("Search via %s failed: %s", provider, exc)
             errors.append(f"{provider}: {exc}")
             continue
-        return results[:limit]
-    raise WebError(SEARCH_UNAVAILABLE.format(details="; ".join(errors)))
+        return provider, results[:limit], errors
+    raise WebError(SEARCH_UNAVAILABLE.format(details="; ".join(errors)), errors)
 
 
 async def _searxng(query: str, settings: Settings, client: httpx.AsyncClient) -> list[SearchResult]:
@@ -147,7 +164,18 @@ async def _duckduckgo(query: str, client: httpx.AsyncClient) -> list[SearchResul
     results = parse_duckduckgo(resp.text)
     if not results and "anomaly" in resp.text.lower():
         raise WebError("DuckDuckGo is rate-limiting this server")
+    if not results and not ddg_says_no_results(resp.text):
+        raise WebError(
+            "DuckDuckGo's results page has changed and couldn't be read; "
+            "set up SearXNG in Settings > Web access"
+        )
     return results
+
+
+def ddg_says_no_results(html: str) -> bool:
+    """True when DuckDuckGo's page really found nothing (rather than a layout we can't read)."""
+    lowered = html.lower()
+    return 'class="no-results"' in lowered or "no results." in lowered
 
 
 class _DDGParser(HTMLParser):

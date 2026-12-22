@@ -13,7 +13,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__, backup_export, hardware
+from app import __version__, backup_export, context, hardware
 from app.accounts import Accounts
 from app.agent import RunRegistry
 from app.api import (
@@ -42,7 +42,7 @@ from app.engines import EngineManager
 from app.hooks import Hooks
 from app.jobs import JobRegistry
 from app.ollama_admin import OllamaAdmin
-from app.providers import ProviderRegistry
+from app.providers import OllamaProvider, ProviderRegistry
 from app.security import load_or_create_api_key
 from app.user_settings import UserSettings
 
@@ -92,6 +92,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.user_settings = UserSettings(
         settings.data_dir, settings.hf_token, settings.github_token
     )
+    for provider in app.state.providers.all():
+        if isinstance(provider, OllamaProvider):
+            provider.context_length = lambda: context.context_size(
+                settings, app.state.user_settings
+            )
     app.state.agent_runs = RunRegistry()
     app.state.people = People(settings.data_dir / "accounts.db", settings.hub_secret,
                               "ai-platform", "AI Platform", "aip_")  # fmt: skip

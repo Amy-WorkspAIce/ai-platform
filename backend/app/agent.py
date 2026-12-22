@@ -265,9 +265,8 @@ async def _stream_turn(
     usage: dict = {}
     started = time.monotonic()
     first = first_text = first_thought = None
-    req = client.build_request("POST", server, json=payload, headers=provider.headers())
     try:
-        resp = await client.send(req, stream=True)
+        resp = await provider.open_chat(client, payload)
     except httpx.HTTPError as exc:
         raise ModelError(f"Model server unreachable: {exc}") from exc
     try:

@@ -107,6 +107,16 @@ class UserSettings:
         self._save_prefs(prefs)
 
     @property
+    def searxng_url(self) -> str | None:
+        """A SearXNG address chosen in Settings (None: AMY_SEARXNG_URL or the built-in one)."""
+        return self._prefs().get("searxng_url") or None
+
+    def set_searxng_url(self, url: str | None) -> None:
+        prefs = self._prefs()
+        prefs["searxng_url"] = url or None
+        self._save_prefs(prefs)
+
+    @property
     def web_access(self) -> bool:
         return bool(self._prefs().get("web_access", True))
 

@@ -36,6 +36,8 @@ UA = "Mozilla/5.0 (compatible; AmyAI/1.0; +https://github.com/Amy-WorkspAIce)"
 LIBRARY_TTL = 24 * 3600
 HF_TTL = 6 * 3600
 MAX_SIZE_LOOKUPS = 25
+MAX_ESTIMATE_LOOKUPS = 40
+ESTIMATE_TTL = 7 * 86400
 
 BF16_PIPELINES = re.compile(
     r"^(Flux|Wan|LTX|ZImage|QwenImage|HunyuanVideo|CogVideoX|StableDiffusion3|Sana|Lumina|HiDream|Chroma|Cosmos|Mochi)"
@@ -386,6 +388,10 @@ class LiveCatalog:
         self._library_file = cache_dir / "ollama-library.json"
         self._sizes: dict[str, float] = self._load(self._sizes_file, {})
         self._repo_sizes: dict[str, float | None] = {}
+        self._estimates_file = cache_dir / "hf-install-estimates.json"
+        self._estimates: dict[str, dict] = self._load(self._estimates_file, {})
+        self._estimate_failed: set[str] = set()
+        self._estimate_tasks: set[asyncio.Task] = set()
         self._size_task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
 
@@ -510,8 +516,70 @@ class LiveCatalog:
                     out[fam["id"]] = fam
         result = list(out.values())
         await self._fill_missing_sizes(result)
+        self.apply_estimates(result)
+        if force:
+            await self.refresh_estimates(result)
+        else:
+            task = asyncio.create_task(self.refresh_estimates(result))
+            self._estimate_tasks.add(task)
+            task.add_done_callback(self._estimate_tasks.discard)
         self._mem.put(key, result)
         return result
+
+    def apply_estimates(self, families: list[dict]) -> None:
+        """Use the memory needs worked out the way installing does, where they're known."""
+        for fam in families:
+            for v in fam["variants"]:
+                exact = self._estimates.get(v["tag"])
+                if exact:
+                    v.update(
+                        size_gb=exact["size_gb"],
+                        vram_gb=exact["vram_gb"],
+                        ram_gb=exact["ram_gb"],
+                        size_estimated=False,
+                    )
+
+    async def refresh_estimates(self, families: list[dict]) -> None:
+        """Work out Hugging Face models' memory needs with the same code installing uses (the
+        repo's real files, per component), so "fits on your card" is right before install.
+        Cached for a week; the listing's dicts are updated in place as answers arrive."""
+        now = time.time()
+        todo = [
+            (fam, v)
+            for fam in families
+            if fam.get("source") == "huggingface" and fam["engine"] in ("image", "audio")
+            and not fam.get("unsupported")
+            for v in fam["variants"]
+            if v["tag"] not in self._estimate_failed
+            and now - (self._estimates.get(v["tag"]) or {}).get("at", 0) > ESTIMATE_TTL
+        ][:MAX_ESTIMATE_LOOKUPS]  # fmt: skip
+        if not todo:
+            return
+        sem = asyncio.Semaphore(4)
+        token = self.hf_token()
+
+        async def one(fam: dict, v: dict) -> None:
+            repo = v["tag"]
+            async with sem:
+                try:
+                    if fam["engine"] == "image":
+                        spec = await diffusers_spec(repo, self.client, token)
+                    else:
+                        spec = await audio_spec(repo, self.client, token)
+                except (PermissionError, ValueError, KeyError, httpx.HTTPError) as exc:
+                    log.info("No install estimate for %s: %s", repo, exc)
+                    self._estimate_failed.add(repo)
+                    return
+            self._estimates[repo] = {
+                "size_gb": spec["size_gb"],
+                "vram_gb": spec["vram_gb"],
+                "ram_gb": spec["ram_gb"],
+                "at": now,
+            }
+
+        await asyncio.gather(*(one(f, v) for f, v in todo))
+        self.apply_estimates(families)
+        self._save(self._estimates_file, self._estimates)
 
     async def _fill_missing_sizes(self, families: list[dict]) -> None:
         """Models whose size the listing doesn't reveal: add up their files instead (cached), so

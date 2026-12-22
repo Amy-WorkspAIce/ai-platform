@@ -23,7 +23,7 @@ All settings are environment variables. None are required.
 | `AMY_AGENT_MAX_STEPS` | `40` | Maximum model turns per agent request. |
 | `AMY_AGENT_COMMAND_TIMEOUT` | `600` | Maximum seconds per agent command. |
 | `AMY_CONTEXT_TOKENS` | `0` | Context window the chat is fitted to, in tokens. `0` uses `OLLAMA_CONTEXT_LENGTH` (or 16384). Set it when using an external engine with a different window. **Settings → Context length** overrides both. |
-| `OLLAMA_CONTEXT_LENGTH` | `16384` | Default context size for the bundled Ollama (full image). Agent mode needs 16k+. Flash attention and a q8_0 KV cache are enabled to keep memory use down. **Settings → Context length** replaces it: the choice is saved in `/data/ollama/context_length` and the bundled Ollama restarts to apply it (Ollama's OpenAI-style API can't set it per request). |
+| `OLLAMA_CONTEXT_LENGTH` | `16384` | Default context size for the bundled Ollama (full image). Agent mode needs 16k+. Flash attention and a q8_0 KV cache are enabled to keep memory use down. **Settings → Context length** replaces it: the AI Platform sends the chosen length with every Ollama request (`options.num_ctx` on Ollama's own `/api/chat`), so it applies from the next message without restarting Ollama, for the bundled Ollama and an external one alike. |
 | `AMY_UPSTREAM_TIMEOUT` | `600` | Seconds to wait on a model engine. |
 | `AMY_DATA_DIR` | `/data` | Persistent state directory. |
 | `AMY_PORT` | `8484` | Listen port inside the container. |

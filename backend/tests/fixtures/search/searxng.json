@@ -1,0 +1,6 @@
+{"query": "weather forecast", "number_of_results": 0,
+ "results": [
+  {"url": "https://weather.example.com/forecast", "title": "Weather Forecast - Example Weather", "content": "The 10-day forecast for your area.", "engine": "bing", "engines": ["bing", "duckduckgo"], "score": 4.0, "category": "general"},
+  {"url": "https://news.example.org/storms", "title": "Storm warnings this week", "content": "Heavy rain expected.", "engine": "brave", "engines": ["brave"], "score": 1.5, "category": "general"}
+ ],
+ "answers": [], "corrections": [], "infoboxes": [], "suggestions": [], "unresponsive_engines": []}

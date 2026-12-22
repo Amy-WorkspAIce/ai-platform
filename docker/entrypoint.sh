@@ -30,15 +30,13 @@ if [ "${AMY_BUNDLED_OLLAMA:-false}" = "true" ] && command -v ollama >/dev/null; 
   mkdir -p "${OLLAMA_MODELS:-$DATA/ollama/models}"
   [ "$(id -u)" = "0" ] && chown -R "$PUID:$PGID" "$DATA/ollama"
   echo "[amy] starting bundled Ollama (models in ${OLLAMA_MODELS:-$DATA/ollama/models})"
-  default_ctx="${OLLAMA_CONTEXT_LENGTH:-16384}"
+  rm -f "$DATA/ollama/context_length"
+  export OLLAMA_CONTEXT_LENGTH="${OLLAMA_CONTEXT_LENGTH:-16384}"
   (
     while true; do
-      ctx="$(cat "$DATA/ollama/context_length" 2>/dev/null || true)"
-      [[ "$ctx" =~ ^[0-9]+$ ]] || ctx="$default_ctx"
-      echo "[amy] Ollama context length: $ctx"
-      OLLAMA_CONTEXT_LENGTH="$ctx" run_as ollama serve || true
-      echo "[amy] Ollama stopped; restarting in 1s"
-      sleep 1
+      run_as ollama serve || true
+      echo "[amy] Ollama exited; restarting in 5s"
+      sleep 5
     done
   ) &
   ollama_loop=$!

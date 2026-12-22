@@ -51,9 +51,9 @@ engines) aren't enough; the bundled config (`docker/searxng.yml`) turns on the o
 | Provider | Setup | Notes |
 |---|---|---|
 | **Bundled SearXNG** (default, full image) | None. Disable with `AMY_BUNDLED_SEARXNG=false`. | Private; secret generated per install in `/data/secrets`. |
-| **Your own SearXNG** | Set `AMY_SEARXNG_URL` (with `json` enabled under `search.formats`). | For the slim image, or if you already run one (`deploy/docker/docker-compose.searxng.yml`). |
+| **Your own SearXNG** | Settings > Web access (or `AMY_SEARXNG_URL`), with `json` enabled under `search.formats`. **Test search** there shows which provider answered. | For the slim image, or if you already run one (`deploy/docker/docker-compose.searxng.yml`). |
 | **Brave Search API** | Set `AMY_BRAVE_API_KEY` (free tier available). | Reliable; queries go to Brave. |
-| **DuckDuckGo** | Nothing. | Last-resort fallback. Scrapes one engine, so it gets rate-limited quickly. |
+| **DuckDuckGo** | Nothing. | Last-resort fallback. Reads one engine's HTML page, so it gets rate-limited quickly; if that page's layout changes, search fails with a clear message instead of finding nothing. |
 
 Providers are tried in that order and fall through on failure (including "all SearXNG
 engines blocked"). If every provider fails, the model is told plainly that search is down,

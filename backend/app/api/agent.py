@@ -27,6 +27,7 @@ from app.security import require_api_key
 from app.subagents import Tracker, track_media
 from app.tools import Toolset, Workspace, web_tools, workspace_tools
 from app.tools.creative import creative_prompt, creative_tools
+from app.tools.web import with_user_settings
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_api_key)])
 
@@ -229,7 +230,7 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     web = state.user_settings.web_access and req.web is not False
     web = web and (persona is None or persona["web"])
     if web:
-        for tool in web_tools(state.settings, state.http):
+        for tool in web_tools(with_user_settings(state.settings, state.user_settings), state.http):
             toolset.add(tool)
     tracker = Tracker(db)
     media_tools = creative_tools(request.app)
