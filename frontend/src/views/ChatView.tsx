@@ -1,6 +1,7 @@
 import { appTool, statusOf } from "./chatStatus";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { MarkdownPre } from "../markdownCode";
 import remarkGfm from "remark-gfm";
 import {
   Api,
@@ -893,7 +894,7 @@ function AssistantMessage({
       {link}
       {answer && (
         <div className="markdown">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{answer}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: (p) => <MarkdownPre {...p} drawDiagrams={!streaming} /> }}>{answer}</ReactMarkdown>
         </div>
       )}
       {answer && !streaming && (ttsModel || stats) && (

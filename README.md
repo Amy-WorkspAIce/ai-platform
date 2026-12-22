@@ -18,6 +18,8 @@ call, and it can act on those apps through their APIs.
 
 ## Features
 
+- **Code and diagrams in replies (v0.31, AMY-187).** Code blocks are highlighted, and a
+  ```` ```mermaid ```` block is drawn as a diagram once the reply has finished.
 - **Accounts (v0.23).** Open it from Home or the Admin Dashboard and you're signed in as
   yourself: your own chats, folders, memories and library. Members chat (with web search,
   memory and the connected apps); admins also manage models, settings, keys, voices, rules
