@@ -237,7 +237,8 @@ JUNK = {
     "update": [], "forget": [],
     "links": [{"from": "Lauren", "to": "me", "type": "family_of"},
               {"from": "me", "to": "Me", "type": "related"}],
-    "questions": [{"text": "How old is Lauren?", "topic": "family", "why": "To remember her"},
+    "questions": [{"text": "How old is Lauren?", "about": "Lauren", "topic": "family",
+                   "why": "To remember her"},
                   {"text": "A second one", "topic": "x", "why": ""}],
 }  # fmt: skip
 
@@ -254,7 +255,12 @@ def test_learning_sees_only_the_person_and_drops_what_the_assistant_said(client)
     ]
     assert learned["links"] == [{"from": "Lauren", "to": "me", "type": "family_of"}]
     assert learned["questions"] == [
-        {"text": "How old is Lauren?", "topic": "family", "why": "To remember her"}
+        {
+            "text": "How old is Lauren?",
+            "about": "Lauren",
+            "topic": "family",
+            "why": "To remember her",
+        }
     ]
 
 

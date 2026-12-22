@@ -70,8 +70,10 @@ types: works_on, works_at, manages, member_of, leads, part_of, family_of, marrie
 friend_of, pet_of, lives_in, related.
 If something already in the Brain changed, update its details instead of adding a duplicate. \
 If the person asks to forget something or says it's wrong, forget it.
-If what they wrote leaves an obvious gap about them worth filling later (a person named with \
-no relation, a project with no goal), add at most one short, friendly question.
+If what they wrote leaves an obvious gap in their own world that only they can fill (a person \
+named with no relation, a project of theirs with no goal), add at most one short, friendly \
+question, naming the entry it is about ("me" for them). Never ask about how something works, \
+general knowledge or a team's open decisions; usually there is no question.
 
 Already in their Brain (id: title (kind): details):
 {known}
@@ -81,7 +83,8 @@ Reply with only JSON in this shape (empty lists when nothing changes):
   "update": [{{"id": "...", "details": "..."}}],
   "links": [{{"from": "<title or me>", "to": "<title or me>", "type": "..."}}],
   "forget": ["id", ...],
-  "questions": [{{"text": "...", "topic": "one or two words", "why": "..."}}]}}"""
+  "questions": [{{"text": "...", "about": "<title or me>", "topic": "one or two words", \
+"why": "..."}}]}}"""
 
 
 QUESTION_PROMPT = """Your Brain has a question for this person: "{text}" If it fits naturally \
@@ -348,6 +351,7 @@ def clean(found: dict) -> dict:
                   for x in found["links"] if x.get("from") and x.get("to")],
         "forget": [str(x) for x in found["forget"]],
         **({"questions": [{"text": str(x["text"]).strip()[:500],
+                           "about": str(x.get("about") or "")[:200],
                            "topic": str(x.get("topic") or "")[:60],
                            "why": str(x.get("why") or "")[:300]}
                           for x in found["questions"]]} if found.get("questions") else {}),
