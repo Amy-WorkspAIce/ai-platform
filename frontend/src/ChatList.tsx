@@ -2,7 +2,7 @@ import { confirmDialog, promptDialog } from "@amy-workspaice/suite/dialog";
 import { useEffect, useState } from "react";
 import type { Api, Conversation, Folder } from "./api";
 import { useDrag } from "@amy-workspaice/suite/drag";
-import { Icon } from "./icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 type Props = {
   api: Api;
@@ -219,7 +219,7 @@ export function ChatList({ api, conversations, folders, activeId, onOpen, onNewC
       <div className="history-label">
         <span>Chats</span>
         <button className="history-add" title="New folder" onClick={() => void newFolder()}>
-          + Folder
+          <Icon name="plus" size={14} /> Folder
         </button>
       </div>
 
@@ -233,7 +233,7 @@ export function ChatList({ api, conversations, folders, activeId, onOpen, onNewC
                 aria-expanded={!f.collapsed}
                 onClick={run(() => api.updateFolder(f.id, { collapsed: !f.collapsed }))}
               >
-                <span className="caret">{f.collapsed ? "▸" : "▾"}</span>
+                <span className="caret"><Icon name={f.collapsed ? "chevronRight" : "chevronDown"} size={12} /></span>
                 <span className="folder-name">{f.name}</span>
                 <span className="folder-count">{chats.length}</span>
               </button>
@@ -287,7 +287,7 @@ export function ChatList({ api, conversations, folders, activeId, onOpen, onNewC
           aria-expanded={archived !== null}
           onClick={() => (archived === null ? void loadArchived() : setArchived(null))}
         >
-          <span className="caret">{archived === null ? "▸" : "▾"}</span> Archived
+          <span className="caret"><Icon name={archived === null ? "chevronRight" : "chevronDown"} size={12} /></span> Archived
         </button>
         {archived !== null &&
           (archived.length === 0 ? (

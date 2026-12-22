@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Api, Attachment, VideoJob } from "./api";
 import { routeAudio } from "./devices";
-import { Icon } from "./icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 /** Fetch one auth-protected file as an object URL (released when unmounted). */
 export function useBlobUrl(fetchUrl: (() => Promise<string>) | null, key: string): string | null {

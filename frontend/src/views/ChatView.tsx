@@ -20,7 +20,7 @@ import {
 import { AttachmentView, ImageView } from "../media";
 import { routeAudio } from "../devices";
 import { canRecord, extensionFor, useRecorder } from "../recorder";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { ChatDetails, type Focus, type Section, type Turn } from "./ChatDetails";
 
 const AUTO = "auto";

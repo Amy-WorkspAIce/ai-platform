@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Api, ApprovalRule, Folder, Rule, RuleApplies, RuleListing, WorkspaceInfo } from "../api";
 import { RuleLabel } from "./ChatView";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 const APPLIES: Record<RuleApplies, string> = {
   always: "Every chat and task",
@@ -268,7 +269,7 @@ function NewRule({ onAdd }: { onAdd: (rule: Draft) => Promise<void> }) {
   if (!open) {
     return (
       <button className="secondary add-voice-button" onClick={() => setOpen(true)}>
-        + Add a rule
+        <Icon name="plus" size={14} /> Add a rule
       </button>
     );
   }

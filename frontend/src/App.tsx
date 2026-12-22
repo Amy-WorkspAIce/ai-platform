@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, getApiKey, setApiKey, type Conversation, type Folder, type ModelInfo } from "./api";
 import { useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { ChatList } from "./ChatList";
-import { Icon } from "./icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { loadModelTable } from "./modelTable";
 import { ChatView } from "./views/ChatView";
 import { LibraryView } from "./views/LibraryView";
@@ -162,7 +162,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
           )}
         </div>
         <button className="new-chat" onClick={() => openChat(null)}>
-          + New chat
+          <Icon name="plus" size={14} /> New chat
         </button>
         <nav>
           {views.map((v) => (

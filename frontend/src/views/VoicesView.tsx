@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Api, AppSettings, LibraryVoice, ModelVoices, SuggestedRunner, VoiceDetail, VoiceRunner } from "../api";
 import { describeVoice, routeAudio, sampleText } from "../devices";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { CustomVoices, acceptsText } from "./CustomVoices";
 import { FIT_LABEL } from "./ModelsView";
 import { type Facet, type Sort, VoiceFilterBar, labelFacets, labelLine, useVoiceFilters } from "./VoiceFilters";

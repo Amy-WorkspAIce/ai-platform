@@ -14,7 +14,7 @@ import {
   type SortKey,
 } from "../api";
 import { ago, downloads, filterModels, loadModelTable, type FitFilter } from "../modelTable";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 type Props = {
   api: Api;

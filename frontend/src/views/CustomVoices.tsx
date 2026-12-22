@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Api, CustomVoice, ModelChoice, ModelVoices } from "../api";
 import { describeVoice, routeAudio, toWav } from "../devices";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { canRecord, useRecorder } from "../recorder";
 
 /** Read aloud when recording a sample: varied sounds, about 15 seconds at an easy pace. */

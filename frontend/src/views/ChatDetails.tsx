@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatDetails as Details, MemoryLogEntry, SubAgent } from "../api";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 /** One user message and what Amy thought and did while answering it. */
 export type Turn = {
