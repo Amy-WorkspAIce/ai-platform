@@ -712,3 +712,12 @@ html.is-dragging * { scroll-snap-type: none !important; }
 .archived { margin-top: 0.6rem; }
 .archived-toggle { background: none; border: none; width: 100%; text-align: left; cursor: pointer; }
 .history-actions button.set { color: var(--accent); }
+
+.mask-painter { display: flex; flex-direction: column; }
+.mask-stage { position: relative; align-self: center; line-height: 0; background: #000; }
+.mask-stage img { display: block; max-width: 100%; max-height: 66vh; object-fit: contain; user-select: none; }
+.mask-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; opacity: 0.55; }
+.mask-stage canvas.erasing { cursor: cell; }
+.mask-controls { display: grid; gap: 0.6rem; }
+.mask-controls p { margin: 0; }
+.mask-brush, .mask-model { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.9rem; }

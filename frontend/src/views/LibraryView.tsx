@@ -4,6 +4,7 @@ import { Api, type GalleryAudio, type GalleryImage, type GalleryVideo, type Vide
 import { useBlobUrls } from "../blobs";
 import { AudioView, VideoJobView } from "../media";
 import { describeVoice } from "../devices";
+import { MaskPainter } from "./MaskPainter";
 
 type Tab = "images" | "videos" | "audio";
 
@@ -15,6 +16,7 @@ export function LibraryView({ api, onNewChat }: { api: Api; onNewChat: () => voi
   const [jobs, setJobs] = useState<VideoJob[]>([]);
   const [audio, setAudio] = useState<GalleryAudio[]>([]);
   const [selected, setSelected] = useState<GalleryImage | null>(null);
+  const [painting, setPainting] = useState(false);
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
@@ -24,10 +26,17 @@ export function LibraryView({ api, onNewChat }: { api: Api; onNewChat: () => voi
       setVideos(v);
       setJobs(j.filter((x) => x.status === "queued" || x.status === "running"));
       setAudio(a);
+      return i;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return null;
     }
   }, [api]);
+
+  function close() {
+    setPainting(false);
+    setSelected(null);
+  }
 
   useEffect(() => {
     void refresh();
@@ -46,7 +55,7 @@ export function LibraryView({ api, onNewChat }: { api: Api; onNewChat: () => voi
       if (kind === "images") await api.deleteImage(id);
       else if (kind === "videos") await api.deleteVideo(id);
       else await api.deleteAudio(id);
-      setSelected(null);
+      close();
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -144,28 +153,47 @@ export function LibraryView({ api, onNewChat }: { api: Api; onNewChat: () => voi
       )}
 
       {selected && (
-        <div className="lightbox" onClick={() => setSelected(null)}>
+        <div className="lightbox" onClick={() => !painting && close()}>
           <div className="lightbox-body" onClick={(e) => e.stopPropagation()}>
-            {urls[selected.id] && <img src={urls[selected.id]} alt={selected.prompt} />}
-            <div className="lightbox-info">
-              <p>{selected.prompt}</p>
-              <p className="muted small">
-                {selected.model === "upload"
-                  ? "Uploaded"
-                  : `${selected.model.replace("image/", "").split("/").pop()} · ${selected.params.width}×${selected.params.height} · seed ${selected.params.seed}`}
-              </p>
-              <div className="row-actions start">
-                <a className="button secondary" href={urls[selected.id]} download={`amy-${selected.id}.png`}>
-                  Download
-                </a>
-                <button className="link danger" onClick={() => remove("images", selected.id)}>
-                  Delete
-                </button>
-                <button className="link" onClick={() => setSelected(null)}>
-                  Close
-                </button>
+            {painting && urls[selected.id] ? (
+              <MaskPainter
+                api={api}
+                imageId={selected.id}
+                src={urls[selected.id]}
+                onCancel={() => setPainting(false)}
+                onDone={async (newId) => {
+                  const list = await refresh();
+                  setPainting(false);
+                  setSelected(list?.find((i) => i.id === newId) ?? null);
+                }}
+              />
+            ) : (
+              <>
+              {urls[selected.id] && <img src={urls[selected.id]} alt={selected.prompt} />}
+              <div className="lightbox-info">
+                <p>{selected.prompt}</p>
+                <p className="muted small">
+                  {selected.model === "upload"
+                    ? "Uploaded"
+                    : `${selected.model.replace("image/", "").split("/").pop()} · ${selected.params.width}×${selected.params.height} · seed ${selected.params.seed}${selected.params.masked ? " · changed one part" : ""}`}
+                </p>
+                <div className="row-actions start">
+                  <a className="button secondary" href={urls[selected.id]} download={`amy-${selected.id}.png`}>
+                    Download
+                  </a>
+                  <button className="secondary" onClick={() => setPainting(true)} disabled={!urls[selected.id]}>
+                    Change part…
+                  </button>
+                  <button className="link danger" onClick={() => remove("images", selected.id)}>
+                    Delete
+                  </button>
+                  <button className="link" onClick={close}>
+                    Close
+                  </button>
+                </div>
               </div>
-            </div>
+              </>
+            )}
           </div>
         </div>
       )}

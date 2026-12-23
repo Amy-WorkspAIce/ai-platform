@@ -247,6 +247,7 @@ export class Api {
       { method: "POST", body: JSON.stringify(req) },
     );
   images = () => this.request<GalleryImage[]>("/api/images");
+  imageEditors = () => this.request<ImageEditor[]>("/api/images/editors");
   deleteImage = (id: string) => this.request<void>(`/api/images/${id}`, { method: "DELETE" });
   async imageUrl(id: string): Promise<string> {
     const blob = await (await this.raw(`/api/images/${id}`)).blob();
@@ -831,7 +832,13 @@ export type ImageRequest = {
   negative_prompt?: string;
   steps?: number;
   seed?: number;
+  image_id?: string;
+  strength?: number;
+  mask?: string;
+  mask_box?: [number, number, number, number];
 };
+
+export type ImageEditor = { id: string; name: string; inpaint: boolean };
 
 export type GalleryImage = {
   id: string;
@@ -846,6 +853,8 @@ export type GalleryImage = {
     seed: number;
     negative_prompt: string | null;
     seconds: number | null;
+    edited_from?: string | null;
+    masked?: string | null;
   };
 };
 

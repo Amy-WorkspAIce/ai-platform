@@ -1,6 +1,8 @@
 """Media API, OpenAI-compatible where possible. Thin HTTP layer over ``app.studio``.
 
-- ``POST /v1/images/generations``    text-to-image (saved to the library)
+- ``POST /v1/images/generations``    text-to-image (saved to the library); with ``image_id`` it
+  edits that picture, and with ``mask`` or ``mask_box`` it changes only the marked part
+- ``POST /v1/images/edits``          OpenAI's edit call (multipart: image, optional mask)
 - ``POST /v1/videos/generations``    text-to-video, as a background job (minutes)
 - ``POST /v1/audio/transcriptions``  speech-to-text (multipart upload)
 - ``POST /v1/audio/speech``          text-to-speech (returns audio bytes)
@@ -9,6 +11,8 @@
 - ``/api/voices``                    custom voices: recorded samples and described voices
 """
 
+import base64
+import binascii
 import time
 import uuid
 from pathlib import Path
@@ -24,7 +28,7 @@ from app import voice_runners as runners
 from app import voices as custom
 from app.api.models import _annotated, _standard_live
 from app.catalog import _row_sort_key, flatten
-from app.delegation import choose
+from app.delegation import choose, installed_for
 from app.engines.speech_base import STARTERS
 from app.security import require_api_key
 from app.studio import StudioError
@@ -60,6 +64,43 @@ class ImageRequest(BaseModel):
     guidance: float | None = Field(default=None, ge=0, le=30)
     seed: int | None = None
     image_id: str | None = None
+    strength: float | None = Field(default=None, ge=0.05, le=1)
+    mask: str | None = Field(
+        default=None,
+        max_length=22_000_000,
+        description="PNG as base64 (or a data: URL): white or transparent where to change",
+    )
+    mask_box: list[float] | None = Field(
+        default=None,
+        min_length=4,
+        max_length=4,
+        description="[x0, y0, x1, y1] as fractions of the picture: the part to change",
+    )
+
+
+def decode_mask(mask: str | None) -> bytes | None:
+    if not mask:
+        return None
+    if mask.startswith("data:"):
+        mask = mask.split(",", 1)[-1]
+    try:
+        return base64.b64decode(mask, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(400, "mask must be a base64 PNG") from exc
+
+
+def _image_reply(result: dict) -> dict:
+    data = [
+        {"b64_json": b64, "id": i} for b64, i in zip(result["images"], result["ids"], strict=True)
+    ]
+    return {
+        "created": int(time.time()),
+        "data": data,
+        "seed": result["seed"],
+        "edited": result["edited"],
+        "masked": result["params"].get("masked"),
+        "timings": result["timings"],
+    }
 
 
 def parse_size(size: str | None) -> tuple[int | None, int | None]:
@@ -89,19 +130,52 @@ async def generate_image(request: Request, body: ImageRequest) -> dict:
             guidance=body.guidance,
             seed=body.seed,
             init_image_id=body.image_id,
+            strength=body.strength,
+            mask=decode_mask(body.mask),
+            mask_box=body.mask_box,
         )
     except StudioError as exc:
         raise http_error(exc) from exc
-    data = [
-        {"b64_json": b64, "id": i} for b64, i in zip(result["images"], result["ids"], strict=True)
-    ]
-    return {
-        "created": int(time.time()),
-        "data": data,
-        "seed": result["seed"],
-        "edited": result["edited"],
-        "timings": result["timings"],
-    }
+    return _image_reply(result)
+
+
+@v1.post("/images/edits")
+async def edit_image(
+    request: Request,
+    image: UploadFile = File(...),  # noqa: B008
+    prompt: str = Form(..., min_length=1, max_length=4000),
+    mask: UploadFile | None = File(None),  # noqa: B008
+    model: str | None = Form(None),
+    n: int = Form(1, ge=1, le=4),
+    size: str | None = Form(None),
+    strength: float | None = Form(None, ge=0.05, le=1),
+) -> dict:
+    """OpenAI's ``images/edits``: the picture, an optional mask (transparent where to change),
+    and what to do. The picture is kept in the library, so the result can point back to it."""
+    data = await read_limited(image, MAX_IMAGE_BYTES)
+    mask_bytes = await read_limited(mask, MAX_IMAGE_BYTES) if mask else None
+    chosen = choose(request.app, "image", model)
+    if chosen is None:
+        raise HTTPException(400, "No image model is installed")
+    width, height = parse_size(size)
+    try:
+        image_id = studio.save_upload(
+            request.app, data, image.filename or "image.png", image.content_type
+        )
+        result = await studio.create_image(
+            request.app,
+            chosen["id"],
+            prompt,
+            width=width,
+            height=height,
+            n=n,
+            init_image_id=image_id,
+            strength=strength,
+            mask=mask_bytes,
+        )
+    except StudioError as exc:
+        raise http_error(exc) from exc
+    return _image_reply(result)
 
 
 @api.post("/images/upload", status_code=201)
@@ -112,6 +186,22 @@ async def upload_image(request: Request, file: UploadFile = File(...)) -> dict:
     except StudioError as exc:
         raise http_error(exc) from exc
     return {"id": image_id}
+
+
+@api.get("/images/editors")
+async def image_editors(request: Request) -> list[dict]:
+    """Installed image models, best first, and whether each can change just part of a picture
+    (asked of the engine without loading weights)."""
+    out = []
+    for m in installed_for(request.app, "image"):
+        out.append(
+            {
+                "id": m["id"],
+                "name": m["name"],
+                "inpaint": await studio.can_inpaint(request.app, m["id"]),
+            }
+        )
+    return out
 
 
 @api.get("/images")

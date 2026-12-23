@@ -19,6 +19,38 @@ ASPECTS = {
     "tall": (9, 16),
 }
 INSTALL_HINT = "Tell the user they can install one from the Models page."
+REGIONS = {
+    "top half": (0, 0, 1, 0.5),
+    "bottom half": (0, 0.5, 1, 1),
+    "left half": (0, 0, 0.5, 1),
+    "right half": (0.5, 0, 1, 1),
+    "top third": (0, 0, 1, 1 / 3),
+    "bottom third": (0, 2 / 3, 1, 1),
+    "top left": (0, 0, 0.5, 0.5),
+    "top right": (0.5, 0, 1, 0.5),
+    "bottom left": (0, 0.5, 0.5, 1),
+    "bottom right": (0.5, 0.5, 1, 1),
+    "center": (0.25, 0.25, 0.75, 0.75),
+}
+
+
+def region_box(args: dict) -> list[float] | None:
+    """The part of the picture to change, from a named region or a box of fractions."""
+    if args.get("box"):
+        try:
+            return studio.check_box(args["box"])
+        except StudioError as exc:
+            raise ToolError(str(exc)) from exc
+    name = str(args.get("region") or "").strip().lower()
+    if not name or name in ("whole", "all", "everything", "whole picture"):
+        return None
+    if name not in REGIONS:
+        raise ToolError(
+            f"Unknown region {name!r}. Use one of: {', '.join(REGIONS)}, or a box "
+            "[x0, y0, x1, y1] as fractions. Parts found by meaning (the sky, the background) "
+            "aren't supported yet, so pick the region that covers them."
+        )
+    return list(REGIONS[name])
 
 
 def dims(aspect: str, base_w: int, base_h: int, multiple: int) -> tuple[int, int]:
@@ -78,9 +110,38 @@ def creative_tools(app) -> list[Tool]:
         model = _pick(app, "image", args.get("model"), "image")
         params = record.get("params") or {}
         width, height = params.get("width"), params.get("height")
+        box = region_box(args)
         try:
             mode = await studio.editing_mode(app, model["id"])
-            if mode == "native":
+            if box is not None:
+                if not await studio.can_inpaint(app, model["id"]):
+                    raise ToolError(
+                        f"{model['name']} can't change just part of a picture. Edit the whole "
+                        f"picture instead (leave out region), or use an inpainting or editing "
+                        f"model. {INSTALL_HINT}"
+                    )
+                prompt = (
+                    instruction
+                    if record["model"] == "upload" or mode == "native"
+                    else f"{record['prompt']}. {instruction}"
+                )
+                r = await studio.create_image(
+                    app,
+                    model["id"],
+                    prompt,
+                    width=width,
+                    height=height,
+                    init_image_id=image_id,
+                    strength=args.get("strength"),
+                    mask_box=box,
+                    source="chat",
+                )
+                where = args.get("region") or "the marked box"
+                how = (
+                    f"Changed only {where} of image {image_id} with {model['name']}; the rest "
+                    "is exactly as it was"
+                )
+            elif mode == "native":
                 r = await studio.create_image(
                     app,
                     model["id"],
@@ -210,12 +271,24 @@ def creative_tools(app) -> list[Tool]:
             Tool(
                 "edit_image",
                 "Change an existing image (one you created, or one the user attached), e.g. 'make it "
-                "nighttime', 'add a red hat'. Pass the image id and a short instruction.",
+                "nighttime', 'add a red hat'. Pass the image id and a short instruction. To change "
+                "only one part and keep the rest exactly, pass region (or box).",
                 _obj(
                     ["image_id", "instruction"],
                     image_id=STR,
                     instruction=STR,
                     model=STR,
+                    region=STR
+                    | {
+                        "enum": list(REGIONS),
+                        "description": "Only change this part of the picture (e.g. 'top half' "
+                        "for the sky); the rest stays exactly as it was",
+                    },
+                    box={
+                        "type": "array",
+                        "items": {"type": "number"},
+                        "description": "Instead of region: [x0, y0, x1, y1] as fractions 0-1",
+                    },
                     strength={
                         "type": "number",
                         "description": "How much may change, 0.2 (a small "

@@ -239,6 +239,101 @@ def _img2img_pipe(pipe):
     return other
 
 
+def _inpaint_family(name: str) -> str | None:
+    """The diffusers family whose inpainting pipeline can reuse this text-to-image one."""
+    try:
+        from diffusers.pipelines.auto_pipeline import (
+            AUTO_INPAINT_PIPELINES_MAPPING,
+            AUTO_TEXT2IMAGE_PIPELINES_MAPPING,
+        )
+    except ImportError:
+        return None
+    for family, cls in AUTO_TEXT2IMAGE_PIPELINES_MAPPING.items():
+        if cls.__name__ == name and family in AUTO_INPAINT_PIPELINES_MAPPING:
+            return family
+    return None
+
+
+_inpaint = None
+
+
+def _inpaint_pipe(pipe):
+    """An inpainting pipeline sharing the loaded one's weights (no extra memory)."""
+    global _inpaint
+    if _inpaint is not None and _inpaint[0] is pipe:
+        return _inpaint[1]
+    from diffusers import AutoPipelineForInpainting
+
+    other = AutoPipelineForInpainting.from_pipe(pipe)
+    other.set_progress_bar_config(disable=True)
+    _inpaint = (pipe, other)
+    return other
+
+
+class MaskError(ValueError):
+    pass
+
+
+def make_mask(body: dict, size: tuple[int, int]):
+    """The area to redraw as a black-and-white picture (white = change) at ``size``.
+
+    From ``mask_image``: transparent pixels mark the area if it has any (the OpenAI convention),
+    else light pixels do. From ``mask_box``: [x0, y0, x1, y1] as fractions of the picture.
+    """
+    from PIL import Image, ImageDraw
+
+    width, height = size
+    if body.get("mask_image"):
+        src = Image.open(body["mask_image"])
+        mask = None
+        if src.mode in ("RGBA", "LA", "PA") or "transparency" in src.info:
+            alpha = src.convert("RGBA").getchannel("A")
+            if alpha.getextrema()[0] < 128:
+                mask = alpha.point(lambda a: 255 if a < 128 else 0)
+        if mask is None:
+            mask = src.convert("L")
+        mask = mask.resize((width, height)).point(lambda v: 255 if v >= 128 else 0)
+    elif body.get("mask_box"):
+        x0, y0, x1, y1 = (min(max(float(v), 0.0), 1.0) for v in body["mask_box"])
+        if x1 <= x0 or y1 <= y0:
+            raise MaskError("The area to change is empty.")
+        mask = Image.new("L", (width, height), 0)
+        ImageDraw.Draw(mask).rectangle(
+            [round(x0 * width), round(y0 * height), round(x1 * width) - 1, round(y1 * height) - 1],
+            fill=255,
+        )
+    else:
+        return None
+    if mask.getextrema()[1] == 0:
+        raise MaskError("Nothing is marked: paint over the part of the picture to change.")
+    return mask
+
+
+def keep_unmarked(original, made, mask):
+    """Put the untouched area back pixel for pixel, with a soft seam at the mask's edge (the
+    model re-encodes the whole picture, which shifts colors slightly outside the mask)."""
+    from PIL import Image, ImageFilter
+
+    radius = max(2, round(min(original.size) / 128))
+    soft = mask.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.GaussianBlur(radius))
+    return Image.composite(made.resize(original.size), original, soft)
+
+
+def fit_to_source(body: dict) -> dict:
+    """With ``fit_source``, size the result like the input picture: its shape, at about the
+    pixel count asked for (the model's native size), in steps of 64."""
+    if not (body.get("fit_source") and body.get("init_image")):
+        return body
+    from PIL import Image
+
+    with Image.open(body["init_image"]) as src:
+        w, h = src.size
+    area = body["width"] * body["height"]
+    scale = (area / (w * h)) ** 0.5
+    snap = lambda x: max(256, min(2048, round(x * scale / 64) * 64))  # noqa: E731
+    return {**body, "width": snap(w), "height": snap(h)}
+
+
 def _seed(body: dict) -> int:
     seed = body.get("seed")
     return int(seed) if seed is not None else random.randint(0, 2**31 - 1)  # noqa: S311
@@ -246,6 +341,7 @@ def _seed(body: dict) -> int:
 
 def generate(body: dict) -> common.Response:
     cfg = body["config"]
+    body = fit_to_source(body)
     with _lock:
         _progress.update(phase="loading", step=0, steps=0)
         try:
@@ -258,7 +354,35 @@ def generate(body: dict) -> common.Response:
             if "num_images_per_prompt" in params:
                 call["num_images_per_prompt"] = body.get("n", 1)
             used_image = False
-            if body.get("init_image"):
+            mask = None
+            masked = None
+            if body.get("mask_image") or body.get("mask_box"):
+                from PIL import Image
+
+                if not body.get("init_image"):
+                    raise MaskError("Changing part of a picture needs the picture.")
+                masked = "inpaint" if "mask_image" in params else None
+                if masked is None and _inpaint_family(type(pipe).__name__):
+                    pipe = _inpaint_pipe(pipe)
+                    params = inspect.signature(pipe.__call__).parameters
+                    call = {k: v for k, v in call.items() if k in params}
+                    masked = "inpaint"
+                if masked is None and "image" in params:
+                    masked = "edit"
+                if masked is None:
+                    return common.json_response(
+                        {"error": "This model can't change just part of a picture."}, 422
+                    )
+                size = (body["width"], body["height"])
+                init = Image.open(body["init_image"]).convert("RGB").resize(size)
+                mask = make_mask(body, size)
+                call["image"] = init
+                if masked == "inpaint":
+                    call["mask_image"] = mask
+                    if "strength" in params:
+                        call["strength"] = float(body.get("strength") or 0.99)
+                used_image = True
+            elif body.get("init_image"):
                 from PIL import Image
 
                 init = Image.open(body["init_image"]).convert("RGB")
@@ -274,6 +398,10 @@ def generate(body: dict) -> common.Response:
                     used_image = True
             _progress["phase"] = "generating"
             images = pipe(**call).images
+            if mask is not None:
+                images = [keep_unmarked(init, img, mask) for img in images]
+        except MaskError as exc:
+            return common.json_response({"error": str(exc)}, 422)
         finally:
             _progress.update(phase="idle")
 
@@ -287,6 +415,9 @@ def generate(body: dict) -> common.Response:
             "images": encoded,
             "seed": seed,
             "edited": used_image,
+            "masked": masked,
+            "width": body["width"],
+            "height": body["height"],
             "placement": _placement,
             "load_seconds": round(loaded - started, 1),
             "generate_seconds": round(time.time() - loaded, 1),
@@ -347,9 +478,13 @@ def supports_image(body: dict) -> common.Response:
 
     name = json.loads((Path(body["model_dir"]) / "model_index.json").read_text())["_class_name"]
     cls = getattr(diffusers, name, None)
-    ok = bool(cls) and "image" in inspect.signature(cls.__call__).parameters
+    params = inspect.signature(cls.__call__).parameters if cls else {}
+    ok = "image" in params
     img2img = not ok and _img2img_family(name) is not None
-    return common.json_response({"supports_image": ok, "img2img": img2img, "pipeline": name})
+    inpaint = ok or "mask_image" in params or _inpaint_family(name) is not None
+    return common.json_response(
+        {"supports_image": ok, "img2img": img2img, "inpaint": inpaint, "pipeline": name}
+    )
 
 
 def park(_body: dict) -> common.Response:

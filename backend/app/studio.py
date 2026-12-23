@@ -77,17 +77,22 @@ async def park_media(app) -> None:
         log.info("Couldn't park image pipeline: %s", exc)
 
 
-async def editing_mode(app, model: str) -> str | None:
-    """How a model can change an existing image: "native" (an editing model, e.g. FLUX.2
-    [klein]), "img2img" (starts from the image and redraws it partly, e.g. SDXL), or None."""
+async def image_caps(app, model: str) -> dict:
+    """What an image model can do with an existing picture (no weights loaded)."""
     model_dir, _ = resolve(app, model, "image", "image")
     try:
         resp = await app.state.engines.call(
             "image", "/supports_image", {"model_dir": str(model_dir)}, timeout=120
         )
-        found = resp.json()
+        return resp.json()
     except EngineError:
-        return None
+        return {}
+
+
+async def editing_mode(app, model: str) -> str | None:
+    """How a model can change an existing image: "native" (an editing model, e.g. FLUX.2
+    [klein]), "img2img" (starts from the image and redraws it partly, e.g. SDXL), or None."""
+    found = await image_caps(app, model)
     if found.get("supports_image"):
         return "native"
     return "img2img" if found.get("img2img") else None
@@ -95,6 +100,36 @@ async def editing_mode(app, model: str) -> str | None:
 
 async def supports_editing(app, model: str) -> bool:
     return await editing_mode(app, model) is not None
+
+
+async def can_inpaint(app, model: str) -> bool:
+    """Can this model change only a marked part of a picture? Inpainting models can, and so
+    can editing models (the rest is put back exactly afterwards)."""
+    found = await image_caps(app, model)
+    if "inpaint" in found:
+        return bool(found["inpaint"])
+    return bool(found.get("supports_image"))
+
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MAX_MASK_BYTES = 16_000_000
+
+
+def check_mask(data: bytes) -> None:
+    if len(data) > MAX_MASK_BYTES:
+        raise StudioError("The mask is too large (16 MB at most)")
+    if not data.startswith(PNG_MAGIC):
+        raise StudioError("The mask must be a PNG: white (or transparent) where to change")
+
+
+def check_box(box) -> list[float]:
+    try:
+        x0, y0, x1, y1 = (float(v) for v in box)
+    except (TypeError, ValueError) as exc:
+        raise StudioError("mask_box must be [x0, y0, x1, y1] as fractions 0-1") from exc
+    if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+        raise StudioError("mask_box must be [x0, y0, x1, y1] as fractions 0-1, left/top first")
+    return [x0, y0, x1, y1]
 
 
 async def create_image(
@@ -111,16 +146,38 @@ async def create_image(
     seed: int | None = None,
     init_image_id: str | None = None,
     strength: float | None = None,
+    mask: bytes | None = None,
+    mask_box: list[float] | None = None,
     source: str = "api",
 ) -> dict:
-    """Generate (or, with ``init_image_id`` on a model that supports it, edit) images."""
+    """Generate (or, with ``init_image_id`` on a model that supports it, edit) images. With a
+    ``mask`` (PNG, white or transparent where to change) or ``mask_box`` (fractions), only that
+    part of the picture changes; the rest stays exactly as it was."""
     model_dir, variant = resolve(app, model, "image", "image")
     cfg = variant["engine_config"]
     default = cfg.get("size") or 1024
+    fit_source = bool(init_image_id) and not (width or height)
     width, height = width or default, height or default
     init_path = image_path(app, init_image_id) if init_image_id else None
     if init_image_id and init_path is None:
         raise StudioError(f"Image {init_image_id} not found", 404)
+    masked = mask is not None or mask_box is not None
+    if masked:
+        if init_path is None:
+            raise StudioError("Changing part of a picture needs image_id (the picture)")
+        if mask is not None:
+            check_mask(mask)
+        if mask_box is not None:
+            mask_box = check_box(mask_box)
+        if not await can_inpaint(app, model):
+            raise StudioError(
+                f"{variant.get('name') or model} can't change just part of a picture. Use an "
+                "editing or inpainting model (FLUX.2 [klein], SDXL, SD 1.5, FLUX.1)."
+            )
+    mask_path = None
+    if mask is not None:
+        mask_path = data_dir(app, "masks") / f"{uuid.uuid4().hex}.png"
+        mask_path.write_bytes(mask)
 
     await _free_gpu_for_media(app)
     payload = {
@@ -136,11 +193,25 @@ async def create_image(
         "seed": seed,
         "init_image": str(init_path) if init_path else None,
         "strength": strength,
+        "fit_source": fit_source,
+        "mask_image": str(mask_path) if mask_path else None,
+        "mask_box": mask_box,
     }
     try:
-        result = (await app.state.engines.call("image", "/generate", payload)).json()
+        resp = await app.state.engines.call("image", "/generate", payload)
     except EngineError as exc:
         raise StudioError(str(exc), 502) from exc
+    finally:
+        if mask_path:
+            mask_path.unlink(missing_ok=True)
+    if resp.status_code >= 400:
+        try:
+            detail = resp.json().get("error") or resp.text
+        except ValueError:
+            detail = resp.text
+        raise StudioError(detail, 400)
+    result = resp.json()
+    width, height = result.get("width") or width, result.get("height") or height
 
     params = {
         "width": width,
@@ -152,6 +223,7 @@ async def create_image(
         "seconds": result.get("generate_seconds"),
         "source": source,
         "edited_from": init_image_id if result.get("edited") else None,
+        "masked": result.get("masked") if masked else None,
     }
     ids = []
     for b64 in result["images"]:

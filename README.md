@@ -36,6 +36,10 @@ call, and it can act on those apps through their APIs.
   "turn it into a short video" → a clip renders in the background; "read that aloud" → audio.
   Attach your own images to edit, or audio files to transcribe. It searches the web when a
   question needs current information. Everything created lands in your **Library**.
+- **Change just one part of a picture.** In the Library, **Change part…** lets you paint over
+  an area (the sky, a sign) and say what should be there; only that area is redrawn and the
+  rest stays pixel for pixel. Amy does the same in chat for a region ("only the top half").
+  Inpainting models (SDXL, SD 1.5, FLUX.1) and editing models (FLUX.2 [klein]) can do it.
 - **Auto picks the model.** Leave the chat box on Auto and each message goes to the right
   model: coding questions and workspace tasks to your coding model, everything else to your
   chat model. Settings shows which ones it uses, and you can pin your own.
