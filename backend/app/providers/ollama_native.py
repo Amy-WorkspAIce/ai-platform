@@ -23,6 +23,9 @@ OPTION_FIELDS = {
     "max_completion_tokens": "num_predict",
 }
 EFFORTS = ("low", "medium", "high")
+THINK_BUDGET = {"low": 1024, "medium": 3072, "high": 6144, True: 3072}
+ALWAYS_THINKS = ("gpt-oss", "deepseek-r1", "qwq", "magistral", "phi4-reasoning", "openthinker")
+LEVELS_ONLY = ("gpt-oss",)
 FINISH = {"stop": "stop", "length": "length", "load": "stop", "unload": "stop"}
 
 
@@ -80,9 +83,34 @@ def _common(payload: dict, body: dict, num_ctx: int | None) -> dict:
         body["think"] = effort
     if payload.get("think") is not None:
         body["think"] = payload["think"]
+    _budget_thinking(body)
     if payload.get("keep_alive") is not None:
         body["keep_alive"] = payload["keep_alive"]
     return body
+
+
+def thinks_anyway(model: str) -> bool:
+    """Models that think whatever they're asked (Ollama's ``think: false`` doesn't stop them)."""
+    name = model.lower().split("/")[-1]
+    return name.startswith(ALWAYS_THINKS) or "thinking" in name
+
+
+def _budget_thinking(body: dict) -> None:
+    """``max_tokens`` is room for the reply. Ollama counts thinking against ``num_predict``
+    too, so a model that thinks first could spend all of it and answer nothing. A model that
+    will think gets its own thinking budget on top, at the lowest level it accepts when it was
+    asked not to think."""
+    model = str(body.get("model") or "")
+    think = body.get("think")
+    if think is False and thinks_anyway(model):
+        think = "low"
+        if model.lower().split("/")[-1].startswith(LEVELS_ONLY):
+            body["think"] = "low"
+    options = body.get("options") or {}
+    limit = options.get("num_predict")
+    if not isinstance(limit, int) or limit <= 0 or think in (None, False):
+        return
+    options["num_predict"] = limit + THINK_BUDGET.get(think, THINK_BUDGET[True])
 
 
 def _message(m: dict) -> dict:

@@ -2,9 +2,14 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app import folders as folderlib
+from app.api.media import read_limited
+from app.api.memory import as_fact
+from app.api.memory import public as public_fact
 from app.db import Database
 from app.security import require_api_key
 
@@ -171,7 +176,76 @@ def update_folder(folder_id: str, body: FolderUpdate, db: Database = Depends(get
 
 
 @folders.delete("/{folder_id}", status_code=204)
-def delete_folder(folder_id: str, db: Database = Depends(get_db)) -> None:
-    """Delete a folder. Its chats are kept, just no longer in a folder."""
+def delete_folder(request: Request, folder_id: str, db: Database = Depends(get_db)) -> None:
+    """Delete a folder. Its chats are kept, just no longer in a folder, and so are the facts
+    learned in it (as general memory). Its files are deleted."""
     if not db.delete_folder(folder_id):
         raise HTTPException(404, "Folder not found")
+    folderlib.remove_all(request.app, folder_id)
+
+
+def _folder(db: Database, folder_id: str) -> dict:
+    folder = db.get_folder(folder_id)
+    if folder is None:
+        raise HTTPException(404, "Folder not found")
+    return folder
+
+
+@folders.get("/{folder_id}/files")
+def list_folder_files(folder_id: str, db: Database = Depends(get_db)) -> list[dict]:
+    """Files every chat in the folder can read."""
+    _folder(db, folder_id)
+    return [folderlib.public(f) for f in db.list_folder_files(folder_id)]
+
+
+@folders.post("/{folder_id}/files", status_code=201)
+async def add_folder_file(
+    request: Request,
+    folder_id: str,
+    file: UploadFile = File(...),  # noqa: B008
+    db: Database = Depends(get_db),
+) -> dict:
+    """Attach a text, markdown, code, PDF or image file to a folder."""
+    _folder(db, folder_id)
+    data = await read_limited(file, folderlib.MAX_FILE_BYTES)
+    try:
+        return folderlib.save(
+            request.app, db, folder_id, file.filename or "file", file.content_type, data
+        )
+    except folderlib.FolderFileError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+
+
+@folders.get("/{folder_id}/files/{file_id}")
+def get_folder_file(
+    request: Request, folder_id: str, file_id: str, db: Database = Depends(get_db)
+) -> FileResponse:
+    row = next((f for f in db.list_folder_files(folder_id) if f["id"] == file_id), None)
+    path = folderlib.original(request.app, row) if row else None
+    if path is None:
+        raise HTTPException(404, "File not found")
+    return FileResponse(path, media_type=row["mime"], filename=row["name"])
+
+
+@folders.delete("/{folder_id}/files/{file_id}", status_code=204)
+def delete_folder_file(
+    request: Request, folder_id: str, file_id: str, db: Database = Depends(get_db)
+) -> None:
+    if not folderlib.remove(request.app, db, folder_id, file_id):
+        raise HTTPException(404, "File not found")
+
+
+@folders.get("/{folder_id}/memory")
+async def folder_memory(request: Request, folder_id: str, db: Database = Depends(get_db)) -> dict:
+    """What was learned in this folder's chats about its project. Forget one with
+    ``DELETE /api/memory/{id}``."""
+    folder = _folder(db, folder_id)
+    brain = request.app.state.brain_memory
+    if brain.on:
+        found = await brain.recall(folder["name"], limit=30)
+        if found is None:
+            raise HTTPException(502, "Brain can't be reached right now.")
+        entries = [e for e in found.get("entries") or [] if e.get("whose") == "yours"]
+        return {"brain": True, "facts": [as_fact(e) for e in entries]}
+    facts = [f for f in db.list_memories(scope=folder_id) if f.get("folder_id") == folder_id]
+    return {"brain": False, "facts": [public_fact(f) for f in facts]}

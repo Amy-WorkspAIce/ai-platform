@@ -18,10 +18,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import connectors, context, github_app, memory, routing
+from app import connectors, context, folders, github_app, memory, routing
 from app import rules as rulesets
 from app.accounts import admins_only, is_member, person
 from app.agent import ModelError, history_with_ids, run_agent
+from app.brain_memory import in_folder
 from app.db import Database
 from app.security import require_api_key
 from app.subagents import Tracker, track_media
@@ -281,6 +282,11 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
     brain = state.brain_memory
     memory_on = us.memory_enabled and (persona is None or persona["memory"])
     use_brain = memory_on and brain.on
+    folder = db.get_folder(conv.get("folder_id"))
+    folder_id = folder["id"] if folder else None
+    files = db.list_folder_files(folder_id) if folder_id else []
+    if files:
+        toolset.add(folders.files_tool(request.app, db, folder_id))
 
     def log_recalled(facts: list[dict]) -> None:
         for fact in facts:
@@ -291,10 +297,10 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
 
     if use_brain:
         await brain.move_memories(db)
-        found = await brain.recall(req.message)
+        found = await brain.recall(in_folder(req.message, folder))
         log_brain((found or {}).get("entries") or [])
         if found and found.get("total"):
-            toolset.add(brain.recall_tool(log_brain))
+            toolset.add(brain.recall_tool(log_brain, folder))
         memories = brain.prompt(found) or ""
         offered = (found or {}).get("question")
         if offered and not settings.get("brain_question"):
@@ -302,11 +308,14 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
             db.update_conversation(conv_id, settings=settings)
             memories = "\n\n".join(p for p in (memories, brain.question_prompt(offered)) if p)
     else:
-        remembered = db.list_memories() if memory_on else []
-        recalled = await memory.recall(request.app, req.message) if remembered else []
+        scope = memory.scope_of(folder_id)
+        remembered = db.list_memories(scope=scope) if memory_on else []
+        recalled = (
+            await memory.recall(request.app, req.message, folder_id=folder_id) if remembered else []
+        )
         log_recalled(recalled)
         if remembered:
-            toolset.add(memory.recall_tool(request.app, log_recalled))
+            toolset.add(memory.recall_tool(request.app, log_recalled, folder_id))
         memories = "\n\n".join(
             p for p in (memory.index_prompt(remembered), memory.recall_prompt(recalled)) if p
         )
@@ -322,11 +331,12 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
         github=us.github().username,
         persona=persona,
     )
-    folder = next((f for f in db.list_folders() if f["id"] == conv.get("folder_id")), None)
     if folder and folder.get("instructions", "").strip():
         system += "\n\n" + FOLDER_PROMPT.format(
             name=folder["name"], instructions=folder["instructions"].strip()
         )
+    if files_prompt := folders.prompt(request.app, files):
+        system += "\n\n" + files_prompt
     who = person()
     plugged = await state.hooks.context(
         req.message, conv_id, persona["name"] if persona else None, who
@@ -397,6 +407,7 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
                 conversation=conv,
                 earlier=earlier[-memory.EARLIER_TURNS :],
                 question=None if settings.get("brain_answered") else settings.get("brain_question"),
+                folder=folder,
             )
             if any(c.get("action") == "answered" for c in changes):
                 settings["brain_answered"] = True
@@ -410,6 +421,7 @@ async def agent_chat(request: Request, req: AgentChatRequest) -> StreamingRespon
                 assistant_reply=replies[-1],
                 conversation_id=conv_id,
                 earlier=earlier[-memory.EARLIER_TURNS :],
+                folder=folder,
             )
         for change in changes:
             db.log_memory(conv_id, change["action"], change["text"], change.get("id"))

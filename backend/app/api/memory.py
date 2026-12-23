@@ -34,7 +34,7 @@ def _brain(request: Request):
     return brain if brain.on else None
 
 
-def _as_fact(e: dict) -> dict:
+def as_fact(e: dict) -> dict:
     text = f"{e['title']}: {e['details']}" if e.get("details") else e["title"]
     at = e.get("updated_at") or 0
     return {"id": f"brain:{e['id']}", "text": text, "category": e["kind"], "created_at": at,
@@ -65,7 +65,7 @@ async def list_facts(request: Request, q: str | None = None) -> dict:
         if found is None:
             raise HTTPException(502, "Brain can't be reached right now.")
         return {
-            "facts": [_as_fact(e) for e in found["entries"] if e.get("whose") == "yours"],
+            "facts": [as_fact(e) for e in found["entries"] if e.get("whose") == "yours"],
             "enabled": us.memory_enabled,
             "auto": us.memory_auto,
             "embedding_model": None,
@@ -98,7 +98,7 @@ async def add_fact(request: Request, body: FactBody) -> dict:
              "details": details} if changes else None  # fmt: skip
         if e is None:
             raise HTTPException(400, "Brain didn't keep that.")
-        return _as_fact(e)
+        return as_fact(e)
     category = body.category if body.category in memory.CATEGORIES else "general"
     return public(request.app.state.db.add_memory(text, category))
 

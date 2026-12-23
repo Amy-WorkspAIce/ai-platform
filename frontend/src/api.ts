@@ -123,6 +123,19 @@ export class Api {
   updateFolder = (id: string, patch: Partial<Pick<Folder, "name" | "collapsed" | "position" | "instructions">>) =>
     this.request<Folder>(`/api/folders/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
   deleteFolder = (id: string) => this.request<void>(`/api/folders/${id}`, { method: "DELETE" });
+  folderFiles = (id: string) => this.request<FolderFile[]>(`/api/folders/${id}/files`);
+  addFolderFile(id: string, file: File) {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return this.request<FolderFile>(`/api/folders/${id}/files`, { method: "POST", body: form });
+  }
+  deleteFolderFile = (id: string, fileId: string) =>
+    this.request<void>(`/api/folders/${id}/files/${fileId}`, { method: "DELETE" });
+  async folderFileUrl(id: string, fileId: string): Promise<string> {
+    const blob = await (await this.raw(`/api/folders/${id}/files/${fileId}`)).blob();
+    return URL.createObjectURL(blob);
+  }
+  folderMemory = (id: string) => this.request<{ brain: boolean; facts: Fact[] }>(`/api/folders/${id}/memory`);
 
   connectors = () => this.request<Connector[]>("/api/connectors");
   putConnector = (id: string, body: { name?: string; url?: string; api_key?: string; enabled?: boolean }) =>
@@ -642,6 +655,18 @@ export type Folder = {
   collapsed: boolean;
   created_at: number;
   instructions?: string;
+};
+
+export type FolderFile = {
+  id: string;
+  folder_id: string;
+  name: string;
+  mime: string;
+  size: number;
+  chars: number;
+  pages: number;
+  image_id: string | null;
+  created_at: number;
 };
 
 export type Fact = {

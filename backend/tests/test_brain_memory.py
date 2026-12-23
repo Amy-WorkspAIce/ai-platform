@@ -287,3 +287,17 @@ def test_tidy_titles_and_screen():
                    "links": [], "forget": [], "answered": [], "questions": []})  # fmt: skip
     assert [a["title"] for a in kept["add"]] == ["Has two cats named Fen and Scry"]
     assert kept["update"] == []
+
+
+def test_a_project_folder_is_its_project_in_brain(client):
+    f = client.post("/api/folders", headers=AUTH, json={"name": "Website relaunch"}).json()
+    world = World({"add": [], "update": [], "forget": [], "links": []})
+    client.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(world))
+    body = {"model": "fake/m", "message": "What's the launch date?", "folder_id": f["id"]}
+    with client.stream("POST", "/api/agent/chat", headers=AUTH, json=body) as resp:
+        list(resp.iter_lines())
+    assert world.brain.recalls[0] == "Website relaunch: What's the launch date?"
+    assert 'project folder "Website relaunch"' in world.learn_prompts[0]
+    assert "part_of" in world.learn_prompts[0]
+    mine = client.get(f"/api/folders/{f['id']}/memory", headers=AUTH).json()
+    assert mine["brain"] is True and world.brain.recalls[-1] == "Website relaunch"

@@ -168,3 +168,23 @@ def test_quick_reply_turns_thinking_off():
     text, sent = asyncio.run(go())
     assert text == "short"
     assert sent[0]["think"] is False and sent[0]["options"]["num_ctx"] == 16384
+
+
+def test_thinking_gets_its_own_budget():
+    def native(model, **extra):
+        msgs = [{"role": "user", "content": "hi"}]
+        return to_native({"model": model, "messages": msgs, "max_tokens": 900, **extra}, None)
+
+    plain = native("qwen3:8b", reasoning_effort="none")
+    assert plain["think"] is False and plain["options"]["num_predict"] == 900
+
+    hybrid = native("qwen3:8b", reasoning_effort="medium")
+    assert hybrid["think"] == "medium" and hybrid["options"]["num_predict"] == 900 + 3072
+
+    oss = native("gpt-oss:20b", reasoning_effort="none")
+    assert oss["think"] == "low" and oss["options"]["num_predict"] == 900 + 1024
+
+    r1 = native("deepseek-r1:8b", reasoning_effort="none")
+    assert r1["think"] is False and r1["options"]["num_predict"] == 900 + 1024
+
+    assert "num_predict" not in (native("gpt-oss:20b", max_tokens=None).get("options") or {})

@@ -63,6 +63,17 @@ call, and it can act on those apps through their APIs.
   archive instead of deleting, and give a folder **instructions** that every chat in it follows
   (a project folder). Every page has its own address (`/chat/<id>`, `/settings`, `/models`…),
   so refresh, back and links work, and confirmations are in-app dialogs, not browser pop-ups.
+- **Project folders share files and memory (v0.36).** Attach text, markdown, code, PDF and
+  image files to a folder (the paperclip on the folder): every chat in it can use them. Short
+  text files are always in view; Amy reads longer ones and PDFs a page range at a time, and
+  images also go to the Library so she can edit them. Facts learned in a folder's chats about
+  the project stay with that folder and are recalled only there; facts about you in general
+  still go to your general memory. With Brain, the folder is a project entry and what's learned
+  about it is linked to it. Deleting a folder keeps its facts as general memory.
+- **Thinking models get their own budget (v0.36).** Ollama counts a model's thinking against
+  the reply's length limit, so a model that thinks first (gpt-oss, DeepSeek-R1, QwQ…) could
+  spend all of it and answer nothing. Thinking now gets its own room on top, and models that
+  can't switch thinking off are asked to think briefly, for every app that uses the platform.
 - **ChatGPT-style chat** with saved conversations in collapsible folders (drag and drop),
   streaming, markdown, dictation (the mic button, with Whisper installed; browsers allow the
   microphone only over HTTPS or on localhost, so the container also serves HTTPS on port 8443)

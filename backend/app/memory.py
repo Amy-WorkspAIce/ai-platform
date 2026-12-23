@@ -77,6 +77,13 @@ and never list it unprompted: a greeting gets a normal greeting."""
 RECALL_HEADER = """Remembered facts that relate to this message (use them only where they help; \
 if the user corrects one, go with the correction):"""
 
+FOLDER_EXTRACT = """
+
+This chat is in the user's project folder "{name}". Give every fact you add a "scope": \
+"folder" when it is only about this project (its goals, decisions, setup, people working on \
+it, how it's going), or "general" when it is about the user whatever the project (who they \
+are, their preferences, their life). Facts marked (this project) above belong to this folder."""
+
 ABOUT_ME = re.compile(
     r"\b(know|remember|recall)\w*\s+(about\s+)?(me|myself)\b"
     r"|\babout me\b.*\?",
@@ -178,10 +185,22 @@ async def _by_meaning(app, query: str, facts: list[dict]) -> list[tuple[float, d
     return sorted(scored, key=lambda s: s[0], reverse=True)
 
 
-async def recall(app, query: str, limit: int = RECALL_LIMIT) -> list[dict]:
-    """The facts that clearly relate to ``query``; none for small talk."""
+def scope_of(folder_id: str | None) -> str:
+    """Which facts a chat sees: its folder's and the general ones, or only the general ones."""
+    return folder_id or "general"
+
+
+def _folder_first(facts: list[dict]) -> list[dict]:
+    return sorted(facts, key=lambda f: f.get("folder_id") is None)
+
+
+async def recall(
+    app, query: str, limit: int = RECALL_LIMIT, folder_id: str | None = None
+) -> list[dict]:
+    """The facts that clearly relate to ``query``; none for small talk. In a folder, its own
+    facts come first; facts from other folders are never recalled."""
     db = app.state.db
-    facts = db.list_memories()
+    facts = db.list_memories(scope=scope_of(folder_id))
     if not facts:
         return []
     if ABOUT_ME.search(query):
@@ -191,17 +210,20 @@ async def recall(app, query: str, limit: int = RECALL_LIMIT) -> list[dict]:
         chosen = [f for s, f in scored if s - median >= RELEVANT_MARGIN][:limit]
     else:
         chosen = [f for _, f in _by_words(query, facts)][:limit]
+    chosen = _folder_first(chosen)
     db.touch_memories([f["id"] for f in chosen])
     return chosen
 
 
-async def look_up(app, query: str, limit: int = LOOKUP_LIMIT) -> list[dict]:
+async def look_up(
+    app, query: str, limit: int = LOOKUP_LIMIT, folder_id: str | None = None
+) -> list[dict]:
     """recall_memory: the facts closest to ``query`` (everything, for an empty query)."""
-    facts = app.state.db.list_memories()
+    facts = app.state.db.list_memories(scope=scope_of(folder_id))
     if not query.strip() or not facts:
         return facts[:50]
     scored = await _by_meaning(app, query, facts) or _by_words(query, facts)
-    chosen = [f for _, f in scored[:limit]]
+    chosen = _folder_first([f for _, f in scored[:limit]])
     app.state.db.touch_memories([f["id"] for f in chosen])
     return chosen
 
@@ -214,15 +236,19 @@ def index_prompt(facts: list[dict]) -> str | None:
     return INDEX_PROMPT.format(count=len(facts), topics=topics)
 
 
-def recall_tool(app, on_recall) -> Tool:
+def label(fact: dict) -> str:
+    return f"{fact['text']} (this project)" if fact.get("folder_id") else fact["text"]
+
+
+def recall_tool(app, on_recall, folder_id: str | None = None) -> Tool:
     """Look up what's remembered about the user. ``on_recall(facts)`` logs what was found."""
 
     async def run(args: dict) -> str:
-        found = await look_up(app, str(args.get("query") or ""))
+        found = await look_up(app, str(args.get("query") or ""), folder_id=folder_id)
         on_recall(found)
         if not found:
             return "Nothing remembered about that."
-        return "\n".join(f"- {f['text']} ({f['category']})" for f in found)
+        return "\n".join(f"- {label(f)} ({f['category']})" for f in found)
 
     return Tool(
         "recall_memory",
@@ -254,7 +280,7 @@ async def ensure_embeddings(app, facts: list[dict], model: str) -> None:
 def recall_prompt(facts: list[dict]) -> str | None:
     if not facts:
         return None
-    return RECALL_HEADER + "\n" + "\n".join(f"- {f['text']}" for f in facts)
+    return RECALL_HEADER + "\n" + "\n".join(f"- {label(f)}" for f in facts)
 
 
 async def search(app, query: str) -> list[dict]:
@@ -307,16 +333,17 @@ async def extract(
     assistant_reply: str,
     conversation_id: str,
     earlier: list[str] | None = None,
+    folder: dict | None = None,
 ) -> list[dict]:
     """Update memory from one exchange. Returns changes: [{"action", "text", "id"}] (no id
-    when the update failed)."""
+    when the update failed). In a ``folder``, facts only about its project stay with it."""
     db = app.state.db
-    facts = db.list_memories()
+    facts = db.list_memories(scope=scope_of(folder and folder["id"]))
     if len(facts) > KNOWN_LIMIT:
         scored = await _by_meaning(app, user_message, facts) or _by_words(user_message, facts)
         facts = [f for _, f in scored[:30]]
     known = facts
-    known_text = "\n".join(f"{f['id']}: {f['text']}" for f in known) or "(none yet)"
+    known_text = "\n".join(f"{f['id']}: {label(f)}" for f in known) or "(none yet)"
     exchange = f"User: {user_message[:4000]}\n\nAssistant: {assistant_reply[:2000]}"
     if earlier:
         before = "\n\n".join(f"User: {m[:1500]}" for m in earlier)
@@ -326,9 +353,8 @@ async def extract(
         "messages": [
             {
                 "role": "system",
-                "content": EXTRACT_PROMPT.format(
-                    known=known_text, categories=", ".join(CATEGORIES)
-                ),
+                "content": EXTRACT_PROMPT.format(known=known_text, categories=", ".join(CATEGORIES))
+                + (FOLDER_EXTRACT.format(name=folder["name"]) if folder else ""),
             },
             {"role": "user", "content": exchange},
         ],
@@ -375,8 +401,10 @@ async def extract(
             continue
         category = item.get("category") if isinstance(item, dict) else None
         category = category if category in CATEGORIES else "general"
+        scope = item.get("scope") if isinstance(item, dict) else None
+        in_folder = folder["id"] if folder and scope != "general" else None
         emb, emb_m = await vector(text)
-        fact = db.add_memory(text, category, conversation_id, emb, emb_m)
+        fact = db.add_memory(text, category, conversation_id, emb, emb_m, folder_id=in_folder)
         existing.add(text.lower())
         changes.append({"action": "remembered", "text": text, "id": fact["id"]})
     return changes

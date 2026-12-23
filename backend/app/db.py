@@ -50,6 +50,19 @@ CREATE TABLE IF NOT EXISTS memories (
     embedding_model TEXT
 );
 CREATE INDEX IF NOT EXISTS memories_by_user ON memories(user_id, updated_at);
+CREATE TABLE IF NOT EXISTS folder_files (
+    id TEXT PRIMARY KEY,
+    folder_id TEXT NOT NULL,
+    owner TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    chars INTEGER NOT NULL DEFAULT 0,
+    pages INTEGER NOT NULL DEFAULT 0,
+    image_id TEXT,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS folder_files_by_folder ON folder_files(folder_id, created_at);
 CREATE TABLE IF NOT EXISTS audio (
     id TEXT PRIMARY KEY,
     model TEXT NOT NULL,
@@ -185,6 +198,7 @@ MIGRATIONS = [
     ("conversations", "pinned", "INTEGER NOT NULL DEFAULT 0"),
     ("conversations", "archived_at", "REAL"),
     ("folders", "instructions", "TEXT NOT NULL DEFAULT ''"),
+    ("memories", "folder_id", "TEXT"),
 ]
 
 
@@ -668,8 +682,19 @@ class Database:
             row = db.execute("SELECT * FROM folders WHERE id = ?", (folder_id,)).fetchone()
         return dict(row) | {"collapsed": bool(row["collapsed"])} if row else None
 
+    def get_folder(self, folder_id: str | None) -> dict | None:
+        """One of this person's folders."""
+        if not folder_id:
+            return None
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM folders WHERE id = ? AND owner = ?", (folder_id, self.me())
+            ).fetchone()
+        return dict(row) | {"collapsed": bool(row["collapsed"])} if row else None
+
     def delete_folder(self, folder_id: str) -> bool:
-        """Delete a folder; its chats are kept (unfiled)."""
+        """Delete a folder; its chats are kept (unfiled), and so are the facts learned in it
+        (they become general memory). Its files go: the caller removes them from disk."""
         with self.connect() as db:
             if not db.execute(
                 "SELECT 1 FROM folders WHERE id = ? AND owner = ?", (folder_id, self.me())
@@ -678,9 +703,45 @@ class Database:
             db.execute(
                 "UPDATE conversations SET folder_id = NULL WHERE folder_id = ?", (folder_id,)
             )
+            db.execute("UPDATE memories SET folder_id = NULL WHERE folder_id = ?", (folder_id,))
+            db.execute("DELETE FROM folder_files WHERE folder_id = ?", (folder_id,))
             deleted = db.execute("DELETE FROM folders WHERE id = ?", (folder_id,)).rowcount > 0
         self.delete_scope(f"folder:{folder_id}")
         return deleted
+
+    def list_folder_files(self, folder_id: str) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT f.* FROM folder_files f JOIN folders d ON d.id = f.folder_id "
+                "WHERE f.folder_id = ? AND d.owner = ? ORDER BY f.created_at",
+                (folder_id, self.me()),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def add_folder_file(self, folder_id: str, **fields) -> dict:
+        row = {
+            "id": fields.get("id") or new_id(),
+            "folder_id": folder_id,
+            "owner": self.me(),
+            "name": fields["name"],
+            "mime": fields["mime"],
+            "size": int(fields["size"]),
+            "chars": int(fields.get("chars") or 0),
+            "pages": int(fields.get("pages") or 0),
+            "image_id": fields.get("image_id"),
+            "created_at": time.time(),
+        }
+        with self.connect() as db:
+            cols, marks = ", ".join(row), ", ".join(f":{k}" for k in row)
+            db.execute(f"INSERT INTO folder_files ({cols}) VALUES ({marks})", row)  # noqa: S608
+        return row
+
+    def delete_folder_file(self, folder_id: str, file_id: str) -> dict | None:
+        found = next((f for f in self.list_folder_files(folder_id) if f["id"] == file_id), None)
+        if found:
+            with self.connect() as db:
+                db.execute("DELETE FROM folder_files WHERE id = ?", (file_id,))
+        return found
 
     def log_memory(
         self,
@@ -760,11 +821,21 @@ class Database:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def list_memories(self, user_id: str | None = None) -> list[dict]:
+    def list_memories(self, user_id: str | None = None, scope: str = "all") -> list[dict]:
+        """This person's facts. ``scope``: "all"; "general" (learned outside any folder); or a
+        folder id: that folder's facts first, then the general ones."""
+        where, args = "user_id = ?", [user_id or self.memory_user()]
+        order = "updated_at DESC"
+        if scope == "general":
+            where += " AND folder_id IS NULL"
+        elif scope != "all":
+            where += " AND (folder_id IS NULL OR folder_id = ?)"
+            args.append(scope)
+            order = "folder_id IS NULL, updated_at DESC"
         with self.connect() as db:
             rows = db.execute(
-                "SELECT * FROM memories WHERE user_id = ? ORDER BY updated_at DESC",
-                (user_id or self.memory_user(),),
+                f"SELECT * FROM memories WHERE {where} ORDER BY {order}",  # noqa: S608
+                args,
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -776,6 +847,7 @@ class Database:
         embedding: bytes | None = None,
         embedding_model: str | None = None,
         user_id: str | None = None,
+        folder_id: str | None = None,
     ) -> dict:
         now = time.time()
         row = {
@@ -789,14 +861,11 @@ class Database:
             "last_used_at": None,
             "embedding": embedding,
             "embedding_model": embedding_model,
+            "folder_id": folder_id,
         }
         with self.connect() as db:
-            db.execute(
-                "INSERT INTO memories VALUES (:id, :user_id, :text, :category, "
-                ":source_conversation_id, :created_at, :updated_at, :last_used_at, :embedding, "
-                ":embedding_model)",
-                row,
-            )
+            cols, marks = ", ".join(row), ", ".join(f":{k}" for k in row)
+            db.execute(f"INSERT INTO memories ({cols}) VALUES ({marks})", row)  # noqa: S608
         return row
 
     def update_memory(self, memory_id: str, **fields) -> dict | None:

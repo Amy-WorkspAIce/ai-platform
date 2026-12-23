@@ -722,3 +722,13 @@ html.is-dragging * { scroll-snap-type: none !important; }
 .mask-controls { display: grid; gap: 0.6rem; }
 .mask-controls p { margin: 0; }
 .mask-brush, .mask-model { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.9rem; }
+.folder-panel { width: min(100%, 560px); max-height: 85vh; overflow: auto; padding: 1rem 1.25rem; display: grid; gap: 1rem; }
+.folder-panel-head { display: flex; align-items: center; justify-content: space-between; }
+.folder-panel h2 { margin: 0; font-size: 1.15rem; }
+.folder-panel h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+.folder-panel section > p { margin: 0 0 0.5rem; font-size: 0.9rem; }
+.folder-files, .folder-facts { list-style: none; margin: 0 0 0.6rem; padding: 0; display: grid; gap: 0.3rem; }
+.folder-files li, .folder-facts li { display: flex; align-items: center; gap: 0.5rem; }
+.folder-files li > .link { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
+.folder-files li > .muted { margin-left: auto; font-size: 0.85rem; white-space: nowrap; }
+.folder-facts li > span { flex: 1; }

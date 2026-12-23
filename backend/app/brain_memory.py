@@ -87,6 +87,19 @@ Reply with only JSON in this shape (empty lists when nothing changes):
 "why": "..."}}]}}"""
 
 
+FOLDER_LEARN = """
+
+This chat is in the person's project folder "{name}": one of their projects. Its entry is \
+titled "{name}" (kind project, linked works_on from "me"; add it if it isn't there yet). What \
+is only about this project (its goals, decisions, setup, the people working on it) links \
+part_of to "{name}". What is about the person whatever the project stays linked to "me"."""
+
+
+def in_folder(query: str, folder: dict | None) -> str:
+    """Recall in a folder starts from its project, so the project's entries come first."""
+    return f"{folder['name']}: {query}" if folder else query
+
+
 QUESTION_PROMPT = """Your Brain has a question for this person: "{text}" If it fits naturally \
 at the end of your answer, you may ask it, once, in your own words. If it doesn't fit, don't \
 ask; never ask it instead of helping."""
@@ -170,9 +183,9 @@ class BrainMemory:
     def question_prompt(self, question: dict) -> str:
         return QUESTION_PROMPT.format(text=str(question.get("text") or "")[:300])
 
-    def recall_tool(self, on_recall) -> Tool:
+    def recall_tool(self, on_recall, folder: dict | None = None) -> Tool:
         async def run(args: dict) -> str:
-            found = await self.recall(str(args.get("query") or ""), limit=15)
+            found = await self.recall(in_folder(str(args.get("query") or ""), folder), limit=15)
             if found is None:
                 return "Brain can't be reached right now."
             entries = found.get("entries") or []
@@ -208,10 +221,12 @@ class BrainMemory:
         conversation: dict,
         earlier: list[str] | None = None,
         question: dict | None = None,
+        folder: dict | None = None,
     ) -> list[dict]:
         """Learn from one exchange into Brain. Returns the changes for the chat to show.
-        ``question`` is a Brain question offered in this chat, which the person may answer."""
-        known_found = await self.recall(user_message, limit=KNOWN_LIMIT)
+        ``question`` is a Brain question offered in this chat, which the person may answer.
+        In a project ``folder``, what's only about the project is linked to its entry."""
+        known_found = await self.recall(in_folder(user_message, folder), limit=KNOWN_LIMIT)
         known = [e for e in (known_found or {}).get("entries") or [] if e.get("whose") == "yours"]
         known_text = (
             "\n".join(f"{e['id']}: {e['title']} ({e['kind']}): {e['details'][:200]}" for e in known)
@@ -227,6 +242,7 @@ class BrainMemory:
                 {
                     "role": "system",
                     "content": LEARN_PROMPT.format(known=known_text, kinds=", ".join(KINDS))
+                    + (FOLDER_LEARN.format(name=folder["name"]) if folder else "")
                     + (
                         ANSWER_PROMPT.format(id=question["id"], text=question["text"][:300])
                         if question

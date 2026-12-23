@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { Api, Conversation, Folder } from "./api";
 import { useDrag } from "@amy-workspaice/suite/drag";
 import { Icon } from "@amy-workspaice/suite/icons";
+import { FolderPanel } from "./FolderPanel";
 
 type Props = {
   api: Api;
@@ -28,6 +29,8 @@ export function ChatList({ api, conversations, folders, activeId, onOpen, onNewC
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Conversation[] | null>(null);
   const [archived, setArchived] = useState<Conversation[] | null>(null);
+  const [panel, setPanel] = useState<string | null>(null);
+  const panelFolder = folders.find((f) => f.id === panel);
 
   useEffect(() => {
     const q = query.trim();
@@ -246,6 +249,9 @@ export function ChatList({ api, conversations, folders, activeId, onOpen, onNewC
                     <Icon name="rules" size={14} />
                   </button>
                 )}
+                <button aria-label="Folder files and memory" title="Files and memory shared by this folder's chats" onClick={() => setPanel(f.id)}>
+                  <Icon name="attach" size={14} />
+                </button>
                 <button
                   aria-label="Folder instructions"
                   title={f.instructions ? "Instructions (set)" : "Instructions for every chat in this folder"}
@@ -310,6 +316,7 @@ export function ChatList({ api, conversations, folders, activeId, onOpen, onNewC
             ))
           ))}
       </div>
+      {panelFolder && <FolderPanel api={api} folder={panelFolder} onClose={() => setPanel(null)} onError={onError} />}
     </div>
   );
 }
