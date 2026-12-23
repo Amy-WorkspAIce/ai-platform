@@ -15,12 +15,73 @@ which the platform sends as ``profile``:
 the user adds a sample, so they offer a few public-domain and CC BY recordings from
 ``kyutai/tts-voices`` as built-in voices. The catalog downloads them into the shared Hugging
 Face cache at install (``app.catalog.speech.extras``).
+
+**Long text.** Speech models are made for a sentence or two: given a whole reply in one go they
+stop partway, ramble, run out of GPU memory or crash the GPU. ``split_for_speech`` cuts text
+into sentence-sized chunks (``Backend.max_chars``) that the worker speaks one at a time and
+joins with short pauses.
 """
 
 import json
+import re
 from pathlib import Path
 
 DEFAULT = "default"
+MAX_CHARS = 300
+SENTENCE_PAUSE = 0.15
+PARAGRAPH_PAUSE = 0.4
+
+_SENTENCE = re.compile(r"(?<=[.!?\u2026\u3002\uff01\uff1f])\s+|(?<=[.!?][\"'\u201d\u2019)\]])\s+")
+_CLAUSE = re.compile(r"(?<=[,;:\u2014\u2013])\s+")
+_WORDY = re.compile(r"\w")
+
+
+def _pieces(sentence: str, limit: int) -> list[str]:
+    """A sentence in parts no longer than ``limit``: at commas and dashes, else between words."""
+    if len(sentence) <= limit:
+        return [sentence]
+    out: list[str] = []
+    for clause in _CLAUSE.split(sentence):
+        if len(clause) <= limit:
+            out.append(clause)
+            continue
+        line = ""
+        for word in clause.split(" "):
+            if line and len(line) + 1 + len(word) > limit:
+                out.append(line)
+                line = word
+            else:
+                line = f"{line} {word}" if line else word
+        if line:
+            out.append(line)
+    return out
+
+
+def split_for_speech(text: str, limit: int = MAX_CHARS) -> list[tuple[str, float]]:
+    """``text`` as chunks of whole sentences up to ``limit`` characters, each with the pause
+    to leave after it (longer between paragraphs). Chunks without a letter or digit are
+    dropped, since models fail on them."""
+    chunks: list[tuple[str, float]] = []
+    for para in re.split(r"\n\s*\n", text):
+        para = " ".join(para.split())
+        if not _WORDY.search(para):
+            continue
+        parts = [p for s in _SENTENCE.split(para) for p in _pieces(s, limit) if p]
+        start = len(chunks)
+        line = ""
+        for part in parts:
+            if line and len(line) + 1 + len(part) > limit:
+                chunks.append((line, SENTENCE_PAUSE))
+                line = part
+            else:
+                line = f"{line} {part}" if line else part
+        if line:
+            chunks.append((line, SENTENCE_PAUSE))
+        chunks[start:] = [c for c in chunks[start:] if _WORDY.search(c[0])]
+        if len(chunks) > start:
+            chunks[-1] = (chunks[-1][0], PARAGRAPH_PAUSE)
+    return chunks
+
 
 DESIGNS = {
     "Warm narrator": "A middle-aged man with a warm, deep and calm voice, like an audiobook "
@@ -121,6 +182,7 @@ def read_json(path: Path) -> dict:
 
 class Backend:
     accepts: tuple[str, ...] = ()
+    max_chars = MAX_CHARS
     needs_text = False
     starters = False
 

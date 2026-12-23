@@ -15,24 +15,30 @@ engines live in ``speech_more``.
 
 import io
 import json
+import os
 import re
 import threading
 from pathlib import Path
 
 import _worker_common as common
 import speech_more
-from speech_base import DEFAULT, DESIGNS, Backend, half, starter  # noqa: F401
+from speech_base import DEFAULT, DESIGNS, Backend, half, split_for_speech, starter  # noqa: F401
 from speech_base import device as _device
 from speech_base import numpy as _numpy
 
 _lock = threading.Lock()
 _loaded: dict[str, Backend] = {}
 FORMATS = {"wav": ("WAV", "audio/wav"), "flac": ("FLAC", "audio/flac"), "ogg": ("OGG", "audio/ogg")}
+FATAL = re.compile(
+    r"CUDA error|device-side assert|illegal memory access|CUBLAS_STATUS|cuDNN error", re.I
+)
 
 
 class Transformers(Backend):
     """VITS/MMS (one voice, 1,100+ languages) and Bark (voice presets) via transformers.
     Sesame CSM, also native to transformers, has its own class."""
+
+    max_chars = 180
 
     def __new__(cls, model_dir, config):
         model_type = json.loads((model_dir / "config.json").read_text()).get("model_type")
@@ -374,17 +380,40 @@ def _model(body: dict) -> Backend:
     return _loaded[model_dir]
 
 
+def _exit_soon() -> None:
+    """After a GPU error the CUDA context is broken for good: answer, then exit so the
+    platform starts a fresh worker for the next request."""
+    print("[amy-speech] GPU error; restarting the worker", flush=True)
+    threading.Timer(1.0, os._exit, args=(3,)).start()
+
+
+def say(backend: Backend, body: dict):
+    """The whole text spoken a chunk at a time (see ``split_for_speech``), joined with pauses."""
+    import numpy as np
+
+    parts, rate = [], 24000
+    for text, pause in split_for_speech(body["text"], backend.max_chars):
+        samples, rate = backend.speak(
+            text, body.get("voice"), float(body.get("speed") or 1.0), body.get("profile")
+        )
+        samples = np.asarray(samples, dtype=np.float32)
+        parts += [samples, np.zeros((int(rate * pause), *samples.shape[1:]), np.float32)]
+    if not parts:
+        raise ValueError("There are no words to speak")
+    return np.concatenate(parts[:-1]), rate
+
+
 def speak(body: dict) -> common.Response:
+    fmt, mime = FORMATS.get(body.get("format", "wav"), FORMATS["wav"])
+    try:
+        with _lock:
+            samples, rate = say(_model(body), body)
+    except Exception as exc:
+        if FATAL.search(str(exc)):
+            _exit_soon()
+        raise
     import soundfile as sf
 
-    fmt, mime = FORMATS.get(body.get("format", "wav"), FORMATS["wav"])
-    with _lock:
-        samples, rate = _model(body).speak(
-            body["text"],
-            body.get("voice"),
-            float(body.get("speed") or 1.0),
-            body.get("profile"),
-        )
     buf = io.BytesIO()
     sf.write(buf, samples, rate, format=fmt)
     return 200, mime, buf.getvalue()

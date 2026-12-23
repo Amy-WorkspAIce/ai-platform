@@ -197,6 +197,7 @@ button.danger { color: var(--error); }
 .speak-error { flex-basis: 100%; overflow-wrap: anywhere; }
 .icon-button { background: none; border: 1px solid transparent; color: var(--muted); padding: 0.3rem 0.5rem; font-size: 0.85rem; border-radius: var(--radius-sm); }
 .icon-button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.icon-button.read-aloud.on { color: var(--accent); border-color: var(--accent); }
 .composer .icon-button { align-self: flex-end; font-size: 1rem; }
 .recording { color: var(--error) !important; animation: pulse 1.2s infinite; }
 

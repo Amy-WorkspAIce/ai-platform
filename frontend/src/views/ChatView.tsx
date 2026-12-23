@@ -18,7 +18,7 @@ import {
   type Persona,
 } from "../api";
 import { AttachmentView, ImageView } from "../media";
-import { routeAudio } from "../devices";
+import { SpeechQueue, speakable, type SpeechState } from "../speech";
 import { canRecord, extensionFor, useRecorder } from "../recorder";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { ChatDetails, type Focus, type Section, type Turn } from "./ChatDetails";
@@ -225,6 +225,9 @@ export function ChatView({
   const fileInput = useRef<HTMLInputElement>(null);
   const [workspace, setWorkspace] = useState(getPref("workspace"));
   const [autoApprove, setAutoApprove] = useState(false);
+  const [readAloud, setReadAloud] = useState(getPref("readAloud") === "on");
+  const [readerState, setReaderState] = useState<SpeechState>("idle");
+  const reader = useRef<{ turn: number; q: SpeechQueue; done: boolean } | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[] | null>(null);
   const convId = useRef(conversationId);
   const created = useRef<string | null>(null);
@@ -646,6 +649,23 @@ export function ChatView({
           {uploading ? "…" : <Icon name="attach" size={18} label="Attach image" />}
         </button>
         <MicButton api={api} model={sttModel} onText={(t) => setInput((v) => (v ? `${v} ${t}` : t))} onError={setError} />
+        {ttsModel && (
+          <button
+            type="button"
+            className={`icon-button read-aloud ${readAloud ? "on" : ""}`}
+            aria-pressed={readAloud}
+            title={
+              readAloud
+                ? readerState === "idle"
+                  ? "Replies are read aloud as they arrive. Click to turn off."
+                  : "Reading the reply aloud. Click to stop and turn off."
+                : "Read replies aloud as they arrive"
+            }
+            onClick={toggleReadAloud}
+          >
+            <Icon name={readAloud && readerState !== "idle" ? "stop" : "volume"} size={18} label="Read replies aloud" />
+          </button>
+        )}
         {busy ? (
           <button type="button" className="primary" onClick={() => abort.current?.abort()}>
             Stop
@@ -667,6 +687,39 @@ export function ChatView({
   let turnIndex = -1;
   const turnOf = items.map((item) => (item.kind === "user" ? ++turnIndex : turnIndex));
   const status = busy ? statusOf(forStatus(items), details?.subagents ?? []) : null;
+
+  useEffect(() => {
+    if (!readAloud || !ttsModel) return;
+    if (busy && reader.current?.turn !== turnIndex) {
+      reader.current?.q.stop();
+      reader.current = {
+        turn: turnIndex,
+        done: false,
+        q: new SpeechQueue({ api, model: ttsModel, voice: personaInfo?.voice ?? undefined, onState: setReaderState, onError: setError }),
+      };
+    }
+    const r = reader.current;
+    if (!r || r.done || r.turn !== turnIndex) return;
+    items.forEach((item, i) => {
+      if (item.kind === "assistant" && turnOf[i] === turnIndex) r.q.feed(i, splitThinking(item.content).answer, !busy);
+    });
+    if (!busy) {
+      r.done = true;
+      r.q.finish();
+    }
+  }, [items, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => () => reader.current?.q.stop(), []);
+
+  function toggleReadAloud() {
+    const on = !readAloud;
+    setReadAloud(on);
+    setPref("readAloud", on ? "on" : "");
+    if (!on) {
+      reader.current?.q.stop();
+      reader.current = null;
+    }
+  }
 
   return (
     <div className="chat-area">
@@ -834,18 +887,6 @@ function splitThinking(content: string): { thinking: string; answer: string } {
 /** Everything a reply thought: streamed reasoning plus any inline <think> block. */
 function thinkingOf(content: string, reasoning: string): string {
   return [reasoning, splitThinking(content).thinking].filter(Boolean).join("\n").trim();
-}
-
-/** Rough markdown-to-speech cleanup: drop code blocks and formatting characters. */
-function speakable(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, " (code omitted) ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[#>*_|~-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 function AssistantMessage({
@@ -1183,42 +1224,31 @@ function WorkspacePicker({
 }
 
 function SpeakButton({ api, model, text, voice }: { api: Api; model: string; text: string; voice?: string }) {
-  const [state, setState] = useState<"idle" | "loading" | "playing">("idle");
+  const [state, setState] = useState<SpeechState>("idle");
   const [error, setError] = useState("");
-  const audio = useRef<HTMLAudioElement | null>(null);
+  const reader = useRef<SpeechQueue | null>(null);
 
-  useEffect(() => () => audio.current?.pause(), []);
+  useEffect(() => () => reader.current?.stop(), []);
 
-  async function toggle() {
-    if (state === "playing") {
-      audio.current?.pause();
-      setState("idle");
+  function toggle() {
+    if (state !== "idle") {
+      reader.current?.stop();
       return;
     }
-    setState("loading");
     setError("");
-    try {
-      const url = URL.createObjectURL(await api.speak(model, text, voice));
-      const a = new Audio(url);
-      routeAudio(a);
-      a.onended = () => {
-        setState("idle");
-        URL.revokeObjectURL(url);
-      };
-      audio.current = a;
-      await a.play();
-      setState("playing");
-    } catch (e) {
-      setState("idle");
-      setError(e instanceof Error ? e.message : String(e));
-    }
+    const q = new SpeechQueue({ api, model, voice, onState: setState, onError: setError });
+    reader.current = q;
+    q.add(text);
+    q.finish();
   }
 
   return (
     <>
-    <button className="icon-button" onClick={toggle} title="Read aloud" disabled={state === "loading"}>
+    <button className="icon-button" onClick={toggle} title={state === "idle" ? "Read aloud" : "Stop reading"}>
       {state === "loading" ? (
-        "…"
+        <>
+          <Icon name="stop" size={14} /> Starting…
+        </>
       ) : state === "playing" ? (
         <>
           <Icon name="stop" size={14} /> Stop

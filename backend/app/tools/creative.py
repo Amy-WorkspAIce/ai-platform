@@ -7,7 +7,7 @@ video job that turns into a clip, an audio player). Results include ids, so foll
 
 import math
 
-from app import delegation, studio
+from app import delegation, studio, voices
 from app.studio import StudioError
 from app.tools import INT, STR, Tool, ToolError, _obj
 
@@ -318,20 +318,47 @@ def creative_tools(app) -> list[Tool]:
                 summary_arg="prompt",
             )
         )
+
+    async def create_voice(args: dict) -> dict:
+        name = str(args.get("name") or "").strip()[:60]
+        description = str(args.get("description") or "").strip()[:500]
+        if not name or not description:
+            raise ToolError("Give the voice a name and a description of how it sounds")
+        voice = voices.public(app.state.db.add_voice(name, "design", description=description))
+        return {
+            "content": (
+                f"Made the voice \u201c{name}\u201d (id {voice['id']}). Pass that id to speak as "
+                "voice. Only speech models that take described voices (Qwen3-TTS VoiceDesign, "
+                "OmniVoice, VoxCPM, Parler) can use it; others speak in their default voice. The "
+                "user can make it Amy's voice on the Voices page, or record a sample there to "
+                "copy a real voice."
+            )
+        }
+
     if delegation.installed_for(app, "speech"):
-        tools.append(
+        own = [f"{v['name']} ({voices.PREFIX}{v['id']})" for v in app.state.db.list_voices()]
+        hint = "e.g. af_heart, am_adam, bf_emma"
+        if own:
+            hint += "; the user's own voices: " + ", ".join(own[:20])
+        tools += [
             Tool(
                 "speak",
-                "Read text aloud as audio the user can play (text-to-speech).",
-                _obj(
-                    ["text"],
-                    text=STR,
-                    voice=STR | {"description": "e.g. af_heart, am_adam, bf_emma"},
-                ),
+                "Read text aloud as audio the user can play (text-to-speech). Long text is fine: "
+                "it is spoken a few sentences at a time.",
+                _obj(["text"], text=STR, voice=STR | {"description": hint}),
                 speak,
                 summary_arg="text",
-            )
-        )
+            ),
+            Tool(
+                "create_voice",
+                "Make a new voice from a description of how it sounds (age, gender, accent, "
+                "pace, mood), e.g. 'a calm older man with a deep, warm voice'. Copying a real "
+                "person's voice needs a recording: send the user to the Voices page for that.",
+                _obj(["name", "description"], name=STR, description=STR),
+                create_voice,
+                summary_arg="name",
+            ),
+        ]
     return tools
 
 
@@ -349,6 +376,7 @@ def creative_prompt(tools: list[Tool]) -> str | None:
         "generate_image": "- generate_image / edit_image: create and change images",
         "generate_video": "- generate_video: short video clips (slow; renders in the background)",
         "speak": "- speak: read text aloud",
+        "create_voice": "- create_voice: make a new voice from a description",
     }
     lines = [names[t.name] for t in tools if t.name in names]
     return CREATIVE_PROMPT.format(tools="\n".join(lines)) if lines else None

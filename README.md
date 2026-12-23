@@ -82,7 +82,12 @@ call, and it can act on those apps through their APIs.
   design voices picks them up. Search, sort and filter voices by language, gender, age, accent,
   region, style and collection; voices nothing is known about show as "Uncategorized". Each
   library voice and each of your own voices says which of your models can speak it (with **Use
-  with** to switch to it), and suggests models to install if none can.
+  with** to switch to it), and suggests models to install if none can. In chat, Amy can make a
+  described voice for you (`create_voice`) and speak in any of your voices.
+- **Reading aloud** (v0.35): **Read aloud** on a reply starts in a second or two and plays a few
+  sentences at a time while the next ones are made; the speaker button next to the microphone
+  reads every new reply aloud as it streams in. Long text of any length is spoken in
+  sentence-sized chunks, so it no longer overloads the speech model.
 - **Long-term memory**: Amy picks up facts about you as you chat ("🧠 Remembered: …"), even
   when you share them a few messages before asking it to remember, and brings the relevant
   ones into new conversations. It works with reasoning models too. The Memory page lets you search, edit,
