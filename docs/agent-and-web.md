@@ -62,7 +62,10 @@ and not to keep retrying, so it can use `fetch_url` on a known site or tell you.
 ### Safety
 
 `fetch_url` refuses private and LAN addresses (your router, NAS UI, other containers) unless
-`AMY_WEB_ALLOW_PRIVATE=true`. Web pages can contain instructions aimed at the model
+the host is in the suite-wide `AMY_FETCH_ALLOW_HOSTS` (names, addresses or ranges) or
+`AMY_WEB_ALLOW_PRIVATE=true`. It uses the suite's one safe fetch (`amy_common.fetch`): the name
+is resolved once and the connection pinned to the address that was checked, so a DNS answer that
+changes in between (DNS rebinding) can't get round it, and every redirect is checked again. Web pages can contain instructions aimed at the model
 ("ignore previous instructions and…"); blocking the LAN limits what such a page can make
 the model reach.
 

@@ -8,19 +8,20 @@ Search providers (``AMY_SEARCH_PROVIDER``):
                   stops matching, search says so instead of finding nothing
 - ``auto``        the first configured of the above (default)
 
-``fetch_url`` refuses private/LAN addresses unless ``AMY_WEB_ALLOW_PRIVATE`` is set, so a
+``fetch_url`` uses the suite's one safe fetch (``amy_common.fetch``): it refuses private/LAN
+addresses (pinning the connection to the address it checked, so DNS rebinding can't get round
+it) unless the host is in ``AMY_FETCH_ALLOW_HOSTS`` or ``AMY_WEB_ALLOW_PRIVATE`` is set, so a
 malicious page can't steer the model into probing the local network.
 """
 
 import asyncio
-import ipaddress
 import logging
-import socket
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import parse_qs, urlparse
 
 import httpx
+from amy_common.fetch import Allow, FetchError, allow_hosts, check, safe_fetch
 
 from app.config import Settings
 
@@ -224,56 +225,36 @@ def parse_duckduckgo(html: str) -> list[SearchResult]:
     return [r for r in parser.results if r.url.startswith("http")]
 
 
-def is_public_address(host: str) -> bool:
-    """True if every address the host resolves to is publicly routable."""
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except socket.gaierror as exc:
-        raise WebError(f"Can't resolve {host}") from exc
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if not ip.is_global or ip.is_multicast:
-            return False
-    return True
+def allowed(settings: Settings) -> Allow:
+    """Hosts inside the network the web tools may reach: all of them with
+    ``AMY_WEB_ALLOW_PRIVATE``, otherwise the suite's ``AMY_FETCH_ALLOW_HOSTS``."""
+    return Allow(everything=True) if settings.web_allow_private else allow_hosts()
 
 
 async def _check_url(url: str, settings: Settings) -> None:
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise WebError("Only http(s) URLs can be fetched")
-    if settings.web_allow_private:
-        return
-    if not await asyncio.to_thread(is_public_address, parsed.hostname):
+    try:
+        await check(url, allowed(settings), who="Amy")
+    except FetchError as exc:
         raise WebError(
-            f"Refusing to fetch {parsed.hostname}: it is a private/local address "
-            "(set AMY_WEB_ALLOW_PRIVATE=true to allow)"
-        )
+            f"Refusing to fetch {url}: {exc} (or set AMY_WEB_ALLOW_PRIVATE=true to allow all)"
+        ) from exc
 
 
 async def fetch(url: str, settings: Settings, client: httpx.AsyncClient) -> str:
-    """Fetch a URL and return readable text (main content for HTML pages)."""
-    for _ in range(5):
-        await _check_url(url, settings)
-        try:
-            async with client.stream(
-                "GET", url, headers={"User-Agent": USER_AGENT}, timeout=20, follow_redirects=False
-            ) as resp:
-                if resp.is_redirect and "location" in resp.headers:
-                    url = urljoin(url, resp.headers["location"])
-                    continue
-                if resp.status_code >= 400:
-                    raise WebError(f"HTTP {resp.status_code} from {url}")
-                body = bytearray()
-                async for chunk in resp.aiter_bytes():
-                    body += chunk
-                    if len(body) > MAX_FETCH_BYTES:
-                        break
-                ctype = resp.headers.get("content-type", "")
-                encoding = resp.encoding or "utf-8"
-        except httpx.HTTPError as exc:
-            raise WebError(f"Couldn't fetch {url}: {exc}") from exc
-        return truncate(await asyncio.to_thread(to_text, bytes(body), ctype, encoding), url)
-    raise WebError("Too many redirects")
+    """Fetch a URL and return readable text (main content for HTML pages), with the suite's one
+    safe fetch (AMY-191): the name resolved once and pinned to the public address that was
+    checked, every redirect checked again, at most 5 MB read."""
+    try:
+        got = await safe_fetch(url, http=client, allow=allowed(settings), timeout=20,
+                               max_redirects=4, max_bytes=MAX_FETCH_BYTES, truncate=True,
+                               headers={"User-Agent": USER_AGENT}, who="Amy")  # fmt: skip
+    except FetchError as exc:
+        raise WebError(f"Couldn't fetch {url}: {exc}") from exc
+    if not got.ok:
+        raise WebError(f"HTTP {got.status} from {got.url}")
+    ctype = got.headers.get("content-type", "")
+    encoding = got.encoding or "utf-8"
+    return truncate(await asyncio.to_thread(to_text, got.content, ctype, encoding), got.url)
 
 
 def to_text(body: bytes, content_type: str, encoding: str) -> str:

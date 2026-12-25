@@ -603,3 +603,27 @@ def test_inline_think_tags_count_as_thinking_and_the_nudge_happens_once():
 def test_a_normal_reply_is_not_nudged():
     seen, _, _ = _run_scripted([[{"reasoning": "easy"}, {"content": "Hi!"}]])
     assert len(seen) == 1
+
+
+def test_fetch_never_reaches_a_name_that_rebinds_to_the_network(monkeypatch):
+    from app.tools import web
+
+    answers = iter([["93.184.215.14"]] + [["10.0.0.7"]] * 5)
+
+    async def resolve(self, host, port, **kw):
+        return [(2, 1, 6, "", (a, port)) for a in next(answers)]
+
+    monkeypatch.setattr("asyncio.base_events.BaseEventLoop.getaddrinfo", resolve)
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.host, request.headers["host"]))
+        return httpx.Response(302, headers={"location": "https://page.example/next"})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await web.fetch("https://page.example/", Settings(), client)
+
+    with pytest.raises(WebError, match="inside your network"):
+        asyncio.run(go())
+    assert seen == [("93.184.215.14", "page.example")]

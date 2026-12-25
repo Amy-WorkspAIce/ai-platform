@@ -17,6 +17,7 @@ All settings are environment variables. None are required.
 | `AMY_SEARXNG_URL` | *(bundled)* | Use your own SearXNG instead, e.g. `http://192.168.1.10:8080` (JSON output must be enabled). Blank means the bundled one. |
 | `AMY_BRAVE_API_KEY` | *(none)* | Brave Search API key. |
 | `AMY_WEB_ALLOW_PRIVATE` | `false` | Let `fetch_url` reach private/LAN addresses. |
+| `AMY_FETCH_ALLOW_HOSTS` | *(none)* | Suite-wide: hosts inside the network (names, addresses or ranges like `192.168.50.0/24`) that `fetch_url` may reach. |
 | `AMY_HF_TOKEN` | *(none)* | Hugging Face token for gated models. Normally set on the **Settings** page; this variable overrides it and makes it read-only there. |
 | `AMY_CATALOG_WARMUP` | `true` | Fetch model listings (Ollama library, Hugging Face) at startup and refresh them periodically. |
 | `AMY_GITHUB_TOKEN` | *(none)* | GitHub token for the GitHub connected app and agent git operations (clone private repos, push). Usually set in **Settings → Connected apps → GitHub** instead; this overrides it. Use a fine-grained token. |
