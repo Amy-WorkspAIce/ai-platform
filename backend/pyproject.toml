@@ -13,7 +13,7 @@ dependencies = [
     "trafilatura>=2.0",
     "pypdf>=5.0",
     "uv>=0.5",
-    "amy-common @ https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.14.0.tar.gz",
+    "amy-common @ https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.25.2.tar.gz",
 ]
 
 [project.optional-dependencies]
