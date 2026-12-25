@@ -133,6 +133,7 @@ def test_hub_registers_an_app_and_its_tools_are_listed(client, events):
     assert r.status_code == 200, r.text
     c = r.json()
     assert c["name"] == "Docs" and c["has_key"] and "api_key" not in c and c["error"] is None
+    assert c["created"] is True
     assert [(t["name"], t["changes"]) for t in c["tools"]] == [
         ("search_documents", False),
         ("delete_document", True),
@@ -140,9 +141,8 @@ def test_hub_registers_an_app_and_its_tools_are_listed(client, events):
     ]
     assert set(docs.keys) == {"Bearer docs-key"}
 
-    assert client.put("/api/connectors/docs", headers=AUTH, json={"enabled": False}).json()[
-        "has_key"
-    ]
+    again = client.put("/api/connectors/docs", headers=AUTH, json={"enabled": False}).json()
+    assert again["has_key"] and again["created"] is False
     assert client.put("/api/connectors/Bad_Id", headers=AUTH, json={"url": DOCS}).status_code == 400
     assert client.put("/api/connectors/other", headers=AUTH, json={"name": "x"}).status_code == 400
     assert client.delete("/api/connectors/docs", headers=AUTH).status_code == 204

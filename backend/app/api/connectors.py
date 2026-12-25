@@ -60,20 +60,23 @@ async def list_connectors(request: Request) -> list[dict]:
 
 @router.put("/{connector_id}")
 async def put_connector(request: Request, connector_id: str, body: ConnectorIn) -> dict:
-    """Add a connector or change one. A new connector needs a URL."""
+    """Add a connector or change one. A new connector needs a URL. The answer's ``created``
+    says whether it was new, so the hub can tell when it had to add back an app it had
+    connected before."""
     if not conn.ID.match(connector_id):
         raise HTTPException(400, "Use lowercase letters, digits and dashes (up to 30) for the id")
     db = request.app.state.db
     fields = body.model_dump(exclude_none=True)
     if fields.get("api_key") == "":
         fields["api_key"] = None
-    if db.get_connector(connector_id) is None and not fields.get("url"):
+    created = db.get_connector(connector_id) is None
+    if created and not fields.get("url"):
         raise HTTPException(400, "A new connector needs its MCP URL")
     saved = db.put_connector(connector_id, **fields)
     status = await request.app.state.connectors.refresh(saved, force=True)
     if not body.name and status.name and db.get_connector(connector_id)["name"] == connector_id:
         db.put_connector(connector_id, name=status.name[:60])
-    return _public(request, _get(request, connector_id))
+    return {**_public(request, _get(request, connector_id)), "created": created}
 
 
 @router.post("/{connector_id}/test")
